@@ -303,6 +303,7 @@ def _fund_target(db: Session, actor: User, uid: int) -> User:
 def reset_funds(uid: int, user: User = Depends(Admin), db: Session = Depends(get_db)):
     """Wipe every portfolio of the user: orders, positions, trades and the trade log are deleted and cash goes to 0.
     The ledger stays append-only: one RESET entry takes the balance to zero, so the money trail is kept."""
+    from app.models import LedgerEntry
     from app.models.live import TradeLog
     from app.services.accounts import post_entry
 
@@ -314,6 +315,10 @@ def reset_funds(uid: int, user: User = Depends(Admin), db: Session = Depends(get
         db.query(TradeLog).filter(TradeLog.account_id == a.id).delete(synchronize_session=False)
         counts["positions"] += db.query(Position).filter(Position.account_id == a.id).delete(synchronize_session=False)
         counts["orders"] += db.query(Order).filter(Order.account_id == a.id).delete(synchronize_session=False)
+        # SQLite hands the ids of the deleted orders out again: their fill keys ("order-15-fill-1") must not stay in the ledger,
+        # or the new order 15's fill would look like a duplicate and never be paid for. Amounts and rows are untouched.
+        db.query(LedgerEntry).filter(LedgerEntry.account_id == a.id, LedgerEntry.idempotency_key.is_not(None)) \
+            .update({LedgerEntry.idempotency_key: None}, synchronize_session=False)
         bal = get_balance(db, a.id)
         if bal:
             post_entry(db, a, "RESET", -bal, f"Reset by {user.name}")

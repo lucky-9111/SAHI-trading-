@@ -104,6 +104,20 @@ def test_reset_then_set_funds(client, auth, acct, px):  # noqa: F811
     assert client.post(f"/api/admin/users/{me}/funds/set", json={"amount": "1000"}, headers=auth).status_code == 400  # below invested
 
 
+def test_buys_after_a_reset_are_paid_for(client, auth, acct, px):  # noqa: F811
+    """A reset deletes orders, so SQLite hands their ids out again: a new order's fill must still be debited
+    (the ledger key of the old order with the same id must not make the new fill look like a duplicate)."""
+    from tests.test_trading import balance, positions
+    me = client.get("/api/auth/me", headers=auth).json()["id"]
+    assert order(client, auth, acct, quantity=10).status_code == 201
+    client.post(f"/api/admin/users/{me}/funds/reset", headers=auth)
+    client.post(f"/api/admin/users/{me}/funds/set", json={"amount": "1000000"}, headers=auth)
+    r = order(client, auth, acct, quantity=10)                          # 10 x 1000 = 10,000 + charges
+    assert r.status_code == 201 and r.json()["status"] == "FILLED"
+    invested = D(positions(client, auth, acct)[0]["invested_amount"])
+    assert invested == D("10000") and balance(client, auth, acct) < D("990000.01")
+
+
 def test_funds_permissions_and_new_portfolio(client, team):
     uid = team["ids"]["user@example.com"]
     owner = team["ids"]["owner@example.com"]
