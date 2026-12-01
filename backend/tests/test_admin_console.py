@@ -94,6 +94,14 @@ def test_reset_then_set_funds(client, auth, acct, px):  # noqa: F811
     assert client.post(f"/api/admin/users/{me}/funds/set", json={"amount": "200000"}, headers=auth).status_code == 200
     assert balance(client, auth, acct) == D("200000")                    # set, not add
     assert client.post(f"/api/admin/users/{me}/funds/set", json={"amount": "-1"}, headers=auth).status_code == 422
+    # with shares held, the amount is the TOTAL capital: cash = capital - invested, and setting it twice changes nothing
+    assert order(client, auth, acct, quantity=50).status_code == 201     # 50 x 1000
+    invested = D(positions(client, auth, acct)[0]["invested_amount"])
+    for _ in range(2):
+        r = client.post(f"/api/admin/users/{me}/funds/set", json={"amount": "1000000"}, headers=auth)
+        assert r.status_code == 200
+        assert balance(client, auth, acct) + invested == D("1000000")
+    assert client.post(f"/api/admin/users/{me}/funds/set", json={"amount": "1000"}, headers=auth).status_code == 400  # below invested
 
 
 def test_funds_permissions_and_new_portfolio(client, team):

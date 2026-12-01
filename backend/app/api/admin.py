@@ -325,8 +325,9 @@ def reset_funds(uid: int, user: User = Depends(Admin), db: Session = Depends(get
 
 @router.post("/users/{uid}/funds/set")
 def set_funds(uid: int, body: FundsIn, user: User = Depends(Admin), db: Session = Depends(get_db)):
-    """Set the user's cash to exactly `amount` (a DEPOSIT or WITHDRAWAL for the difference) on their first portfolio,
-    creating one when they have none. On a portfolio without trades it also becomes the starting capital (for return %)."""
+    """Set the user's TOTAL capital to `amount` on their first portfolio (creating one when they have none): cash becomes
+    amount minus what is already invested in open positions (at cost), so cash + holdings = amount and every later buy is
+    taken out of it. The amount also becomes the starting capital (for return %)."""
     from app.services.accounts import create_account, post_entry, to_money
 
     t = _fund_target(db, user, uid)
@@ -339,15 +340,19 @@ def set_funds(uid: int, body: FundsIn, user: User = Depends(Admin), db: Session 
         acc = create_account(db, t.id, "Main", amount)
         ensure_default_strategies(db, t.id)
     else:
-        diff = amount - get_balance(db, acc.id)
+        invested = Decimal(str(db.scalar(select(func.coalesce(func.sum(Position.invested_amount), 0)).where(
+            Position.account_id == acc.id, Position.status == "OPEN")))).quantize(Decimal("0.01"))
+        cash = amount - invested
+        if cash < 0:
+            raise HTTPException(400, f"₹{invested} is already invested in open positions: enter at least that much")
+        diff = cash - get_balance(db, acc.id)
         if diff:
-            post_entry(db, acc, "DEPOSIT" if diff > 0 else "WITHDRAWAL", diff, f"Set to {amount} by {user.name}")
-        if not db.scalar(select(func.count()).select_from(Trade).where(Trade.account_id == acc.id)) and \
-                not db.scalar(select(func.count()).select_from(Position).where(Position.account_id == acc.id)):
-            acc.initial_capital = amount
+            post_entry(db, acc, "DEPOSIT" if diff > 0 else "WITHDRAWAL", diff, f"Capital set to {amount} by {user.name}")
+        acc.initial_capital = amount
         db.commit()
-    audit.record("user.funds_set", user, f"user:{t.id}", {"account": acc.id, "amount": str(amount)})
-    return {"ok": True, "account_id": acc.id, "balance": str(get_balance(db, acc.id))}
+    invested = amount - get_balance(db, acc.id)
+    audit.record("user.funds_set", user, f"user:{t.id}", {"account": acc.id, "capital": str(amount)})
+    return {"ok": True, "account_id": acc.id, "capital": str(amount), "balance": str(get_balance(db, acc.id)), "invested": str(invested)}
 
 
 @router.post("/users/{uid}/view-as")

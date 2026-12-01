@@ -91,12 +91,12 @@ export function AdminUsers() {
     () => api<{ orders: number; positions: number; trades: number }>(`/api/admin/users/${u.id}/funds/reset`, { method: "POST" })
       .then((r) => `${u.name} reset: ${r.positions} position(s), ${r.orders} order(s), ${r.trades} trade(s) deleted; cash ₹0`));
   const setFunds = (u: UserRow) => {
-    const raw = window.prompt(`Set ${u.name}'s cash to (₹). This replaces the current cash of ${inr(u.balance)}, it does not add to it:`, "1000000");
+    const raw = window.prompt(`Set ${u.name}'s total capital (₹). Shares they already hold are counted in it: cash becomes this amount minus what is invested.`, "1000000");
     if (raw == null) return;
     const amount = raw.replace(/[,₹\s]/g, "");
     if (!/^\d+(\.\d{1,2})?$/.test(amount)) { setMsg({ ok: false, text: "Enter an amount like 1000000" }); return; }
-    run(() => api<{ balance: string }>(`/api/admin/users/${u.id}/funds/set`, { method: "POST", json: { amount } })
-      .then((r) => `${u.name}'s cash is now ${inr(r.balance)}`));
+    run(() => api<{ capital: string; balance: string; invested: string }>(`/api/admin/users/${u.id}/funds/set`, { method: "POST", json: { amount } })
+      .then((r) => `${u.name}'s capital is now ${inr(r.capital)}: ${inr(r.invested)} in shares + ${inr(r.balance)} cash`));
   };
   const online = data?.users.filter((u) => u.online).length ?? 0;
   return (
