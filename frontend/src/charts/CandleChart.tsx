@@ -77,8 +77,9 @@ export default function CandleChart({ candles, ma, height = 520, lines = [], sho
       time: c.time as UTCTimestamp, value: c.volume, color: c.close >= c.open ? "#0b9d6c55" : "#d9363655",
     })));
 
+    // MA values on the price axis ("MA20 1926.30"), e.g. to place a stop loss under the 20 MA
     ma.forEach(({ period, color }) => {
-      chart.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
+      chart.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: `MA${period}` })
         .setData(sma(candles, period));
     });
     if (showBB) {
