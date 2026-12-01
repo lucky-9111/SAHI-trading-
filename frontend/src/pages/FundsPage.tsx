@@ -6,7 +6,7 @@ import { api } from "../services/api";
 import type { LedgerEntry } from "../types";
 import { inr, istTime, pnlClass } from "../utils/format";
 
-const TYPE: Record<string, string> = { DEPOSIT: "Added", WITHDRAWAL: "Withdrawn", ORDER_FILL: "Order fill", POSITION_EXIT: "Position exit", INITIAL: "Opening capital" };
+const TYPE: Record<string, string> = { DEPOSIT: "Added", WITHDRAWAL: "Withdrawn", ORDER_FILL: "Order fill", POSITION_EXIT: "Position exit", INITIAL: "Opening capital", RESET: "Reset by admin" };
 
 export default function FundsPage() {
   const { accountId, accounts, refreshAccounts } = useAuth();

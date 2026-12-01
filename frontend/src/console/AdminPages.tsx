@@ -63,7 +63,7 @@ export function AdminOverview() {
 interface UserRow {
   id: number; name: string; email: string; role: string; is_owner: boolean; is_active: boolean; online: boolean; device: string | null;
   last_seen: string | null; accounts: number; balance: string; open_positions: number; working_orders: number; unrealized: string;
-  unrealized_partial: boolean; realized: string; can_manage: boolean; can_view_as: boolean;
+  unrealized_partial: boolean; realized: string; can_manage: boolean; can_view_as: boolean; can_fund: boolean;
 }
 
 export function AdminUsers() {
@@ -85,6 +85,18 @@ export function AdminUsers() {
       const r = await api<{ token: string }>(`/api/admin/users/${u.id}/view-as`, { method: "POST" });
       window.open(`/?view_token=${encodeURIComponent(r.token)}`, "_blank");
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+  };
+  const resetFunds = (u: UserRow) => confirmRun(
+    `Reset ${u.name}'s portfolio? Every order, position and trade is deleted and cash becomes ₹0. This cannot be undone.`,
+    () => api<{ orders: number; positions: number; trades: number }>(`/api/admin/users/${u.id}/funds/reset`, { method: "POST" })
+      .then((r) => `${u.name} reset: ${r.positions} position(s), ${r.orders} order(s), ${r.trades} trade(s) deleted; cash ₹0`));
+  const setFunds = (u: UserRow) => {
+    const raw = window.prompt(`Set ${u.name}'s cash to (₹). This replaces the current cash of ${inr(u.balance)}, it does not add to it:`, "1000000");
+    if (raw == null) return;
+    const amount = raw.replace(/[,₹\s]/g, "");
+    if (!/^\d+(\.\d{1,2})?$/.test(amount)) { setMsg({ ok: false, text: "Enter an amount like 1000000" }); return; }
+    run(() => api<{ balance: string }>(`/api/admin/users/${u.id}/funds/set`, { method: "POST", json: { amount } })
+      .then((r) => `${u.name}'s cash is now ${inr(r.balance)}`));
   };
   const online = data?.users.filter((u) => u.online).length ?? 0;
   return (
@@ -121,8 +133,13 @@ export function AdminUsers() {
                 <td>{u.open_positions}{u.working_orders ? <span className="text-muted"> · {u.working_orders} orders</span> : null}</td>
                 <td className={pnlClass(u.unrealized)}>{inr(u.unrealized, true)}{u.unrealized_partial ? <span className="text-faint" title="Some prices unavailable">*</span> : null}</td>
                 <td className={pnlClass(u.realized)}>{inr(u.realized, true)}</td>
-                <td>{u.can_manage && (
+                <td>{(u.can_manage || u.can_fund) && (
                   <div className="flex flex-wrap gap-1.5 justify-end min-w-[300px]">
+                    {u.can_fund && <Btn onClick={() => setFunds(u)}>Set funds</Btn>}
+                    {u.can_fund && <Btn tone="danger" onClick={() => resetFunds(u)}>Reset portfolio</Btn>}
+                  </div>)}
+                  {u.can_manage && (
+                  <div className="flex flex-wrap gap-1.5 justify-end min-w-[300px] mt-1.5">
                     {u.can_view_as && <Btn tone="primary" onClick={() => viewAs(u)}>View as user</Btn>}
                     <Btn onClick={() => confirmRun(`Sign ${u.name} out of every device?`, () => api<{ sessions_ended: number }>(`/api/admin/users/${u.id}/signout`, { method: "POST" }).then((r) => `${r.sessions_ended} session(s) ended`))}>Sign out</Btn>
                     <Btn onClick={() => confirmRun(`Reset ${u.name}'s password?`, () => api<{ temporary_password: string }>(`/api/admin/users/${u.id}/reset-password`, { method: "POST" }).then((r) => `New temporary password for ${u.email}: ${r.temporary_password} (shown once)`))}>Reset password</Btn>

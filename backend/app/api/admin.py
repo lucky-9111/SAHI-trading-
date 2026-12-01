@@ -195,6 +195,7 @@ def list_users(user: User = Depends(Admin), db: Session = Depends(get_db)):
         target = db.get(User, r["id"])
         r["can_manage"] = perms.can_manage(user, target)
         r["can_view_as"] = r["can_manage"] and r["is_active"]
+        r["can_fund"] = r["can_manage"] or target.id == user.id
     return {"users": rows, "assignable_roles": [r for r in ("user", "admin", "developer") if perms.can_assign(user, r)],
             "signup_open": __import__("app.admin.switches", fromlist=["get"]).get("signup_enabled")}
 
@@ -281,6 +282,72 @@ def remove_user(uid: int, user: User = Depends(Admin), db: Session = Depends(get
     db.commit()
     audit.record("user.remove", user, f"user:{uid}", {"email": email})
     return {"ok": True}
+
+
+# ------------------------------------------------------------------------------------------------------------------- virtual funds
+class FundsIn(BaseModel):
+    amount: Decimal = Field(ge=0, le=Decimal("1000000000"))
+
+
+def _fund_target(db: Session, actor: User, uid: int) -> User:
+    """Virtual money only: an admin may reset / fund their own portfolio too, and anyone they can manage."""
+    t = db.get(User, uid)
+    if not t:
+        raise HTTPException(404, "User not found")
+    if t.id != actor.id and not perms.can_manage(actor, t):
+        raise HTTPException(403, "You can only manage people ranked below you")
+    return t
+
+
+@router.post("/users/{uid}/funds/reset")
+def reset_funds(uid: int, user: User = Depends(Admin), db: Session = Depends(get_db)):
+    """Wipe every portfolio of the user: orders, positions, trades and the trade log are deleted and cash goes to 0.
+    The ledger stays append-only: one RESET entry takes the balance to zero, so the money trail is kept."""
+    from app.models.live import TradeLog
+    from app.services.accounts import post_entry
+
+    t = _fund_target(db, user, uid)
+    accs = db.scalars(select(TradingAccount).where(TradingAccount.user_id == t.id)).all()
+    counts = {"orders": 0, "positions": 0, "trades": 0}
+    for a in accs:
+        counts["trades"] += db.query(Trade).filter(Trade.account_id == a.id).delete(synchronize_session=False)
+        db.query(TradeLog).filter(TradeLog.account_id == a.id).delete(synchronize_session=False)
+        counts["positions"] += db.query(Position).filter(Position.account_id == a.id).delete(synchronize_session=False)
+        counts["orders"] += db.query(Order).filter(Order.account_id == a.id).delete(synchronize_session=False)
+        bal = get_balance(db, a.id)
+        if bal:
+            post_entry(db, a, "RESET", -bal, f"Reset by {user.name}")
+        a.initial_capital = Decimal(0)
+    db.commit()
+    audit.record("user.funds_reset", user, f"user:{t.id}", {"accounts": len(accs), **counts})
+    return {"ok": True, "accounts": len(accs), **counts}
+
+
+@router.post("/users/{uid}/funds/set")
+def set_funds(uid: int, body: FundsIn, user: User = Depends(Admin), db: Session = Depends(get_db)):
+    """Set the user's cash to exactly `amount` (a DEPOSIT or WITHDRAWAL for the difference) on their first portfolio,
+    creating one when they have none. On a portfolio without trades it also becomes the starting capital (for return %)."""
+    from app.services.accounts import create_account, post_entry, to_money
+
+    t = _fund_target(db, user, uid)
+    amount = to_money(body.amount)
+    acc = db.scalar(select(TradingAccount).where(TradingAccount.user_id == t.id, TradingAccount.is_active.is_(True))
+                    .order_by(TradingAccount.id))
+    if acc is None:
+        if amount <= 0:
+            raise HTTPException(400, "Enter an amount above 0")
+        acc = create_account(db, t.id, "Main", amount)
+        ensure_default_strategies(db, t.id)
+    else:
+        diff = amount - get_balance(db, acc.id)
+        if diff:
+            post_entry(db, acc, "DEPOSIT" if diff > 0 else "WITHDRAWAL", diff, f"Set to {amount} by {user.name}")
+        if not db.scalar(select(func.count()).select_from(Trade).where(Trade.account_id == acc.id)) and \
+                not db.scalar(select(func.count()).select_from(Position).where(Position.account_id == acc.id)):
+            acc.initial_capital = amount
+        db.commit()
+    audit.record("user.funds_set", user, f"user:{t.id}", {"account": acc.id, "amount": str(amount)})
+    return {"ok": True, "account_id": acc.id, "balance": str(get_balance(db, acc.id))}
 
 
 @router.post("/users/{uid}/view-as")

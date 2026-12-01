@@ -81,6 +81,32 @@ def test_remove_user_takes_their_portfolios(client, team):
     assert all(u["id"] != uid for u in client.get("/api/admin/users", headers=team["admin"]).json()["users"])
 
 
+def test_reset_then_set_funds(client, auth, acct, px):  # noqa: F811
+    from tests.test_trading import balance, positions
+    me = client.get("/api/auth/me", headers=auth).json()["id"]
+    assert order(client, auth, acct, quantity=10, stop_loss="900").status_code == 201
+    assert len(positions(client, auth, acct)) == 1
+    r = client.post(f"/api/admin/users/{me}/funds/reset", headers=auth)   # your own (virtual) portfolio is allowed
+    assert r.status_code == 200 and r.json()["positions"] == 1 and r.json()["orders"] >= 1
+    assert balance(client, auth, acct) == 0 and positions(client, auth, acct) == []
+    r = client.post(f"/api/admin/users/{me}/funds/set", json={"amount": "500000"}, headers=auth)
+    assert r.status_code == 200 and balance(client, auth, acct) == D("500000")
+    assert client.post(f"/api/admin/users/{me}/funds/set", json={"amount": "200000"}, headers=auth).status_code == 200
+    assert balance(client, auth, acct) == D("200000")                    # set, not add
+    assert client.post(f"/api/admin/users/{me}/funds/set", json={"amount": "-1"}, headers=auth).status_code == 422
+
+
+def test_funds_permissions_and_new_portfolio(client, team):
+    uid = team["ids"]["user@example.com"]
+    owner = team["ids"]["owner@example.com"]
+    assert client.post(f"/api/admin/users/{uid}/funds/set", json={"amount": "1000"}, headers=team["user"]).status_code == 403
+    assert client.post(f"/api/admin/users/{owner}/funds/reset", headers=team["admin"]).status_code == 403   # ranked above
+    r = client.post(f"/api/admin/users/{uid}/funds/set", json={"amount": "250000"}, headers=team["admin"])
+    assert r.status_code == 200 and r.json()["balance"] == "250000.00"
+    rows = {u["id"]: u for u in client.get("/api/admin/users", headers=team["admin"]).json()["users"]}
+    assert rows[uid]["can_fund"] and not rows[owner]["can_fund"]
+
+
 # ---------------------------------------------------------------------------------------------------------------- sessions / sign-in
 def test_logout_and_admin_signout_end_sessions(client, team):
     t = login(client, "user@example.com").json()["access_token"]
