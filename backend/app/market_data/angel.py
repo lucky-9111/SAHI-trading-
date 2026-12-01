@@ -1,5 +1,6 @@
 """Angel One SmartAPI provider. Credentials come from env only and never leave the backend."""
 import logging
+import re
 import threading
 import time
 from datetime import datetime
@@ -29,10 +30,23 @@ def _silence_sdk_logs():
         pass
 
 
-MIN_CALL_GAP = 0.4  # seconds; SmartAPI historical endpoint is ~3 req/s
+MIN_CALL_GAP = 0.4  # seconds between ANY two Angel calls (quote / ltp endpoints allow ~10 req/s)
+# The historical (candle) endpoint is far stricter in practice than its documented 3 req/s: calls 0.5-1.5 s apart are refused with
+# "Access denied because of exceeding access rate" (measured 2026-12-01), and the budget is shared by every process on the API key.
+HIST_CALL_GAP = 1.1
 SESSION_TTL = 6 * 3600
-CANDLE_TTL = 20.0  # seconds: the same chart opened twice (or by a re-render) must not cost two Angel calls
-RATE_RETRY_WAIT = 1.5
+CANDLE_TTL = 20.0         # seconds, intraday candles: the same chart opened twice (or by a re-render) must not cost two Angel calls
+DAILY_CANDLE_TTL = 300.0  # seconds, ONE_DAY candles (D / W / M charts): the past does not change, today's bar moves with live ticks
+STALE_CANDLES_MAX = 6 * 3600  # while Angel is rate limiting, an older copy of the same chart beats "Chart unavailable"
+RATE_RETRY_WAITS = (1.5, 3.0)  # patient retries after a rate-limit refusal (outside the lock, so other calls keep flowing)
+RATE_LIMIT_CODES = {"AB1004", "AB1021"}  # AB1021 = "Too many requests"
+_RATE_LIMIT_TEXT = re.compile(r"access rate|rate limit|too many requests|access denied", re.I)
+
+
+def is_rate_limit(text: str = "", code: str = "") -> bool:
+    """Angel's refusal for calling too fast: a non-JSON 403 body ("Access denied because of exceeding access rate"), AB1004 or AB1021.
+    Matched on whole phrases: a bare "rate" substring also catches unrelated errors ("generate", "separate") and retries them for nothing."""
+    return code in RATE_LIMIT_CODES or bool(_RATE_LIMIT_TEXT.search(text or ""))
 
 
 class AngelProvider:
@@ -40,10 +54,13 @@ class AngelProvider:
         self._client = None
         self._logged_in_at = 0.0
         self._last_call = 0.0
+        self._last_by: dict[str, float] = {}
         self._last_error: str | None = None
         self._last_ok: float | None = None
         self._lock = threading.Lock()
         self._candle_cache: dict[tuple, tuple[float, list]] = {}
+        self._candle_last: dict[tuple, tuple[float, str, list]] = {}  # (exchange, token, interval) -> (fetched at, fromdate, rows)
+        self._candle_fetch = threading.Lock()  # one candle fetch at a time: a burst of chart opens must not burst Angel
         self._factory = client_factory  # injectable for tests
 
     @staticmethod
@@ -114,18 +131,46 @@ class AngelProvider:
     def get_candles(self, exchange: str, token: str, interval: str, start: datetime, end: datetime) -> list[list]:
         params = {"exchange": exchange, "symboltoken": token, "interval": interval,
                   "fromdate": start.strftime("%Y-%m-%d %H:%M"), "todate": end.strftime("%Y-%m-%d %H:%M")}
-        key = tuple(params.values())
+        # Keyed by day, not minute: "now" moves every minute, and a minute-precise key would never hit the cache.
+        key = (exchange, token, interval, params["fromdate"][:10], params["todate"][:10])
+        ttl = DAILY_CANDLE_TTL if interval == "ONE_DAY" else CANDLE_TTL
+        hit = self._fresh_candles(key, ttl)
+        if hit is not None:
+            return hit
+        with self._candle_fetch:
+            hit = self._fresh_candles(key, ttl)  # the same chart may have been fetched while we waited
+            if hit is not None:
+                return hit
+            try:
+                res = self._request(lambda c: c.getCandleData(params), "candles")
+            except RateLimited:
+                stale = self._stale_candles(exchange, token, interval, params["fromdate"])
+                if stale is not None:
+                    log.warning("Angel One rate limited; serving the last good %s candles of token %s", interval, token)
+                    return stale
+                raise
+            data = res.get("data") or []
+            if not data:
+                raise NoData("No candles returned for this range")
+            if len(self._candle_cache) > 200:
+                self._candle_cache.clear()
+            if len(self._candle_last) > 500:
+                self._candle_last.clear()
+            now = time.time()
+            self._candle_cache[key] = (now, data)
+            self._candle_last[(exchange, token, interval)] = (now, params["fromdate"], data)
+            return data
+
+    def _fresh_candles(self, key: tuple, ttl: float) -> list | None:
         hit = self._candle_cache.get(key)
-        if hit and time.time() - hit[0] <= CANDLE_TTL:
-            return hit[1]
-        res = self._request(lambda c: c.getCandleData(params), "candles")
-        data = res.get("data") or []
-        if not data:
-            raise NoData("No candles returned for this range")
-        if len(self._candle_cache) > 200:
-            self._candle_cache.clear()
-        self._candle_cache[key] = (time.time(), data)
-        return data
+        return hit[1] if hit and time.time() - hit[0] <= ttl else None
+
+    def _stale_candles(self, exchange: str, token: str, interval: str, fromdate: str) -> list | None:
+        """The last good rows of this chart, when recent enough and covering the requested start."""
+        last = self._candle_last.get((exchange, token, interval))
+        if last and time.time() - last[0] <= STALE_CANDLES_MAX and last[1] <= fromdate:
+            return last[2]
+        return None
 
     def get_market_data(self, exchange_tokens: dict[str, list[str]]) -> list[dict]:
         """Batch quotes (up to 50 tokens): ltp, previous close, change, volume."""
@@ -142,11 +187,12 @@ class AngelProvider:
         return Decimal(str(ltp))
 
     def _request(self, call, name: str = "other") -> dict:
-        try:
-            return self._measured(call, name)
-        except RateLimited:
-            time.sleep(RATE_RETRY_WAIT)  # Angel allows ~3 calls/s; one patient retry clears most bursts
-            return self._measured(call, name)
+        for wait in RATE_RETRY_WAITS:
+            try:
+                return self._measured(call, name)
+            except RateLimited:
+                time.sleep(wait)  # outside the provider lock: quotes and other calls keep flowing meanwhile
+        return self._measured(call, name)
 
     def _measured(self, call, name: str) -> dict:
         """One call, recorded for the developer console (count, time, errors, rate limits). Nothing extra is sent to Angel One."""
@@ -154,7 +200,7 @@ class AngelProvider:
 
         t0 = time.perf_counter()
         try:
-            res = self._request_once(call)
+            res = self._request_once(call, name)
         except RateLimited as e:
             metrics.angel(name, (time.perf_counter() - t0) * 1000, "rate_limited", str(e))
             raise
@@ -164,19 +210,21 @@ class AngelProvider:
         metrics.angel(name, (time.perf_counter() - t0) * 1000, "ok")
         return res
 
-    def _request_once(self, call) -> dict:
+    def _request_once(self, call, name: str = "other") -> dict:
         with self._lock:
             for attempt in (1, 2):
                 self._ensure()
-                wait = MIN_CALL_GAP - (time.time() - self._last_call)
+                now = time.time()
+                wait = MIN_CALL_GAP - (now - self._last_call)
+                if name == "candles":
+                    wait = max(wait, HIST_CALL_GAP - (now - self._last_by.get(name, 0.0)))
                 if wait > 0:
                     time.sleep(wait)
-                self._last_call = time.time()
+                self._last_call = self._last_by[name] = time.time()
                 try:
                     res = call(self._client)
                 except Exception as e:
-                    msg = str(e).lower()
-                    if "access denied" in msg or "rate" in msg:
+                    if is_rate_limit(str(e)):
                         raise RateLimited("Angel One rate limit hit, retry in a few seconds") from e
                     self._last_error = f"Request failed: {type(e).__name__}"
                     raise ProviderError(self._last_error) from e
@@ -187,7 +235,7 @@ class AngelProvider:
                 if attempt == 1 and code in ("AG8001", "AG8002", "AB1010"):  # invalid/expired token
                     self._client = None  # force fresh login, retry once
                     continue
-                if "rate" in str((res or {}).get("message", "")).lower() or code == "AB1004":
+                if is_rate_limit(str((res or {}).get("message", "")), code):
                     raise RateLimited("Angel One rate limit hit, retry in a few seconds")
                 raise ProviderError((res or {}).get("message") or "Angel One returned an error")
             raise ProviderError("Angel One session could not be re-established")

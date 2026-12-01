@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import { api } from "../services/api";
+import { useMemo, useState } from "react";
 import { useLiveTick } from "../utils/liveSocket";
 import CandleChart, { type Candle, type PriceLine } from "./CandleChart";
+import { useCandles } from "./useCandles";
 
 const TIMEFRAMES = ["1m", "5m", "15m", "30m", "1h", "1d", "1w", "1M"] as const;
 const LABEL: Record<string, string> = { "1d": "D", "1w": "W", "1M": "M" };
@@ -21,19 +21,7 @@ export default function ChartView({ symbol, exchange, height = 520, title, lines
   const [maOn, setMaOn] = useState<Record<number, boolean>>({ 20: true, 50: true, 200: false });
   const [showBB, setShowBB] = useState(false);
   const [showRSI, setShowRSI] = useState(false);
-  const [data, setData] = useState<CandleResponse | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    let stale = false;
-    setLoading(true); setError(""); setData(null);
-    api<CandleResponse>(`/api/market/candles?symbol=${encodeURIComponent(symbol)}&exchange=${exchange}&timeframe=${tf}`)
-      .then((r) => { if (!stale) setData(r); })
-      .catch((e) => { if (!stale) setError(e.message); })
-      .finally(() => { if (!stale) setLoading(false); });
-    return () => { stale = true; };
-  }, [symbol, exchange, tf]);
+  const { data, error, loading, retrying, reload } = useCandles<CandleResponse>(symbol, exchange, tf);
 
   const activeMas = useMemo(() => MAS.filter((m) => maOn[m.period]), [maOn]);
   const last = data?.candles.at(-1);
@@ -66,11 +54,16 @@ export default function ChartView({ symbol, exchange, height = 520, title, lines
         <button onClick={() => setShowRSI(!showRSI)} className={`shrink-0 rounded-full border px-3 py-[5px] lg:px-3.5 lg:py-1.5 text-[13px] lg:text-[14px] ${showRSI ? "border-ink" : "border-line text-muted"}`}><span style={{ color: showRSI ? "#8b5cf6" : undefined }}>●</span> RSI</button>
       </div>
       <div className="overflow-hidden lg:rounded-2xl">
-        {loading && <div className="skeleton mx-4 lg:mx-0" style={{ height }} />}
+        {loading && (
+          <div className="skeleton mx-4 lg:mx-0 flex items-center justify-center" style={{ height }}>
+            {retrying && <span className="text-[13px] text-muted">Angel One is busy, loading the chart again…</span>}
+          </div>
+        )}
         {error && (
           <div className="p-6 text-sm" role="alert">
             <div className="font-medium text-down">Chart unavailable</div>
             <p className="text-muted mt-1">{error}</p>
+            <button onClick={reload} className="mt-3 rounded-full border border-line px-3.5 py-1.5 text-[13px] hover:border-ink">Try again</button>
           </div>
         )}
         {data && data.candles.length > 0 && <CandleChart candles={data.candles} ma={activeMas} height={height} lines={lines} showBB={showBB} showRSI={showRSI} live={fresh && tick ? tick.ltp : null} tfSeconds={TF_SECONDS[tf]} />}

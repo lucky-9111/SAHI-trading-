@@ -1,6 +1,6 @@
 import { AreaSeries, ColorType, createChart, LineStyle, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
-import { useEffect, useRef, useState } from "react";
-import { api } from "../services/api";
+import { useEffect, useRef } from "react";
+import { useCandles } from "./useCandles";
 import { useLiveTick } from "../utils/liveSocket";
 import type { Candle } from "./CandleChart";
 
@@ -12,16 +12,7 @@ export default function AreaChart({ symbol, exchange, height = 380, prevClose }:
   const chart = useRef<IChartApi | null>(null);
   const series = useRef<ISeriesApi<"Area"> | null>(null);
   const last = useRef<{ time: number; value: number } | null>(null);
-  const [data, setData] = useState<CandleResponse | null>(null);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let stop = false;
-    setData(null); setError("");
-    api<CandleResponse>(`/api/market/candles?symbol=${encodeURIComponent(symbol)}&exchange=${exchange}&timeframe=1m`)
-      .then((r) => { if (!stop) setData(r); }).catch((e) => !stop && setError(e.message));
-    return () => { stop = true; };
-  }, [symbol, exchange]);
+  const { data, error } = useCandles<CandleResponse>(symbol, exchange, "1m");
 
   // only the latest session
   const points = (() => {

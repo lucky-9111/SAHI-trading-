@@ -221,10 +221,10 @@ def test_angel_calls_are_measured(client, team, monkeypatch):
     from app.market_data.provider import ProviderError
 
     p = angel.AngelProvider(client_factory=None)
-    monkeypatch.setattr(p, "_request_once", lambda call: {"status": True, "data": {"ltp": 101.5}})
+    monkeypatch.setattr(p, "_request_once", lambda call, name="other": {"status": True, "data": {"ltp": 101.5}})
     assert p.get_ltp("NSE", "X", "1") == D("101.5")
 
-    def boom(call):
+    def boom(call, name="other"):
         raise ProviderError("down")
     monkeypatch.setattr(p, "_request_once", boom)
     with pytest.raises(ProviderError):

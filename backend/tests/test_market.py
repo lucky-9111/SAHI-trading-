@@ -72,6 +72,66 @@ def test_provider_relogs_in_on_expired_token(monkeypatch):
     assert p.status()["state"] == "DELAYED"  # never LIVE for historical data
 
 
+class ScriptedClient:
+    """Answers getCandleData from a script: a dict is returned, an Exception is raised."""
+    def __init__(self, script):
+        self.script, self.calls = list(script), 0
+
+    def generateSession(self, *a):
+        return {"status": True}
+
+    def getCandleData(self, params):
+        self.calls += 1
+        r = self.script.pop(0) if self.script else {"status": True, "data": DAILY}
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+
+def _scripted(monkeypatch, script):
+    monkeypatch.setattr(AngelProvider, "configured", staticmethod(lambda: True))
+    for name in ("MIN_CALL_GAP", "HIST_CALL_GAP"):
+        monkeypatch.setattr(f"app.market_data.angel.{name}", 0)
+    monkeypatch.setattr("app.market_data.angel.RATE_RETRY_WAITS", (0, 0))
+    import pyotp
+    monkeypatch.setattr(pyotp, "TOTP", lambda s: type("T", (), {"now": lambda self: "123456"})())
+    fake = ScriptedClient(script)
+    return AngelProvider(client_factory=lambda: fake), fake
+
+
+ACCESS_RATE = Exception("Couldn't parse the JSON response received from the server: b'Access denied because of exceeding access rate'")
+
+
+def test_rate_limit_detection():
+    from app.market_data.angel import is_rate_limit
+    assert is_rate_limit(str(ACCESS_RATE))
+    assert is_rate_limit("Too many requests", "AB1021") and is_rate_limit("", "AB1004")
+    assert not is_rate_limit("Failed to generate session") and not is_rate_limit("Invalid symboltoken", "AB1018")
+
+
+def test_candles_retry_through_rate_limits(monkeypatch):
+    p, fake = _scripted(monkeypatch, [ACCESS_RATE, {"status": False, "errorcode": "AB1021", "message": "Too many requests"}])
+    assert len(p.get_candles("NSE", "2885", "ONE_DAY", datetime(2026, 1, 1), datetime(2026, 2, 1))) == 4
+    assert fake.calls == 3
+
+
+def test_candles_cache_survives_the_clock_moving(monkeypatch):
+    p, fake = _scripted(monkeypatch, [])
+    p.get_candles("NSE", "2885", "ONE_DAY", datetime(2026, 1, 1, 9, 15), datetime(2026, 2, 1, 10, 1))
+    p.get_candles("NSE", "2885", "ONE_DAY", datetime(2026, 1, 1, 9, 16), datetime(2026, 2, 1, 10, 2))  # a minute later
+    assert fake.calls == 1
+
+
+def test_candles_serve_last_good_copy_while_rate_limited(monkeypatch):
+    from app.market_data.provider import RateLimited
+    p, fake = _scripted(monkeypatch, [{"status": True, "data": DAILY}] + [ACCESS_RATE] * 6)
+    p.get_candles("NSE", "2885", "ONE_DAY", datetime(2026, 1, 1), datetime(2026, 2, 1))
+    p._candle_cache.clear()  # the fresh cache expired
+    assert len(p.get_candles("NSE", "2885", "ONE_DAY", datetime(2026, 1, 1), datetime(2026, 2, 1))) == 4
+    with pytest.raises(RateLimited):  # nothing good to fall back on for another instrument
+        p.get_candles("NSE", "1594", "ONE_DAY", datetime(2026, 1, 1), datetime(2026, 2, 1))
+
+
 def test_candles_endpoint_503_when_unconfigured(client, auth, monkeypatch):
     monkeypatch.setattr(AngelProvider, "configured", staticmethod(lambda: False))
     with SessionLocal() as db:
