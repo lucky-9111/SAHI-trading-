@@ -104,6 +104,15 @@ function DetailSheet({ id, accountId, onClose, onCancel, busy }: { id: number; a
               <div className="text-[13px] uppercase tracking-wide text-faint mb-1">Execution</div>
               <Field k="Filled / remaining" v={`${d.filled_quantity} / ${d.remaining_quantity}`} />
               <Field k="Average price" v={d.avg_price ? inr(d.avg_price) : "—"} />
+              {d.fills.length > 0 && (() => {
+                const value = d.fills.reduce((t, f) => t + f.quantity * Number(f.price), 0);
+                const charges = d.fills.reduce((t, f) => t + Number(f.charges ?? 0), 0);
+                return <>
+                  <Field k="Total amount" v={inr(value)} />
+                  <Field k="Charges" v={inr(charges)} />
+                  <Field k={buy ? "Total paid" : "Total received"} v={<span className="font-medium">{inr(buy ? value + charges : value - charges)}</span>} />
+                </>;
+              })()}
               {d.triggered_at && <Field k="Triggered" v={full(d.triggered_at)} />}
               <Field k="Last execution" v={full(d.executed_at)} />
               {d.fills.length > 0 && (
