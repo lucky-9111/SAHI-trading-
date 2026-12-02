@@ -2,7 +2,7 @@ import {
   CandlestickSeries, ColorType, createChart, HistogramSeries, LineSeries,
   type IChartApi, type IPriceLine, type ISeriesApi, type LogicalRange, type UTCTimestamp,
 } from "lightweight-charts";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bollinger, rsi } from "../utils/indicators";
 
 export interface Candle { time: number; open: number; high: number; low: number; close: number; volume: number }
@@ -93,6 +93,9 @@ export default function CandleChart({ candles, ma, height = 520, lines = [], sho
     return () => cancelAnimationFrame(raf);
   }, []);
   const draggingRef = useRef(false);
+  const [ohlc, setOhlc] = useState<{ bar: Candle; prevClose: number | null } | null>(null);
+  const hoverRef = useRef(false);
+  const showRef = useRef<((bar: Candle | null) => void) | null>(null);
   const onDragRef = useRef(onLineDrag);
   onDragRef.current = onLineDrag;
 
@@ -195,6 +198,26 @@ export default function CandleChart({ candles, ma, height = 520, lines = [], sho
       time: c.time as UTCTimestamp, value: c.volume, color: c.close >= c.open ? "#0b9d6c55" : "#d9363655",
     })));
 
+    // OHLC row: the candle under the crosshair, otherwise the latest (live) candle
+    const index = new Map(candles.map((c, i) => [c.time, i]));
+    const show = (bar: Candle | null) => {
+      if (!bar) { setOhlc(null); return; }
+      const i = index.get(bar.time);
+      const prevC = i != null ? candles[i - 1] : candles.at(-1);
+      setOhlc({ bar, prevClose: prevC && prevC.time !== bar.time ? prevC.close : null });
+    };
+    hoverRef.current = false;
+    show(lastRef.current);
+    showRef.current = show;
+    chart.subscribeCrosshairMove((param) => {
+      const t = param.time as number | undefined;
+      const i = t != null ? index.get(t) : undefined;
+      const last = lastRef.current;
+      if (t != null && last && t === last.time) { hoverRef.current = true; show(last); }
+      else if (i != null) { hoverRef.current = true; show(candles[i]); }
+      else { hoverRef.current = false; show(lastRef.current); }
+    });
+
     // MA values on the price axis ("MA20 1926.30"), e.g. to place a stop loss under the 20 MA
     ma.forEach(({ period, color }) => {
       chart.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: `MA${period}` })
@@ -243,13 +266,29 @@ export default function CandleChart({ candles, ma, height = 520, lines = [], sho
       bar = { ...last, high: Math.max(last.high, live), low: Math.min(last.low, live), close: live };
     }
     lastRef.current = bar;
+    if (!hoverRef.current) showRef.current?.(bar);
     s.update({ time: bar.time as UTCTimestamp, open: bar.open, high: bar.high, low: bar.low, close: bar.close });
   }, [live, tfSeconds]);
 
+  const b = ohlc?.bar;
+  const up = b ? b.close >= b.open : true;
+  const chg = b && ohlc?.prevClose ? b.close - ohlc.prevClose : null;
+  const f = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return (
-    <div className="relative w-full" style={{ height }}>
-      <div ref={el} className="w-full h-full" />
-      <div ref={labelBoxRef} className="absolute inset-0 pointer-events-none overflow-hidden z-[3]" />
+    <div className="w-full">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 lg:px-1 pb-1.5 text-[12px] lg:text-[13px] tabular-nums min-h-[20px]">
+        {b && <>
+          {([["O", b.open], ["H", b.high], ["L", b.low], ["C", b.close]] as const).map(([k, v]) => (
+            <span key={k}><span className="text-muted">{k}</span> <span className={up ? "text-up" : "text-down"}>{f(v)}</span></span>
+          ))}
+          {chg != null && <span className={chg >= 0 ? "text-up" : "text-down"}>{chg >= 0 ? "+" : ""}{f(chg)} ({chg >= 0 ? "+" : ""}{((chg / ohlc!.prevClose!) * 100).toFixed(2)}%)</span>}
+          {b.volume > 0 && <span><span className="text-muted">Vol</span> {b.volume.toLocaleString("en-IN")}</span>}
+        </>}
+      </div>
+      <div className="relative w-full" style={{ height }}>
+        <div ref={el} className="w-full h-full" />
+        <div ref={labelBoxRef} className="absolute inset-0 pointer-events-none overflow-hidden z-[3]" />
+      </div>
     </div>
   );
 }
