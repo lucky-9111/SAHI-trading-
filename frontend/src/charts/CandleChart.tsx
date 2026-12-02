@@ -19,15 +19,26 @@ export function sma(candles: Candle[], period: number): { time: UTCTimestamp; va
   return out;
 }
 
-export interface PriceLine { price: number; color: string; title: string; dashed?: boolean }
+/** A level the user can drag (stop loss / target of an open position). The label shows the P&L if price reaches it. */
+export interface DragInfo { id: string; label: string; side: string; qty: number; entry: number }
+export interface PriceLine { price: number; color: string; title: string; dashed?: boolean; drag?: DragInfo }
 
 const IST_SHIFT = 19800; // candle times are IST wall-clock treated as UTC
+const HIT_PX = 8;        // how close (in px) the pointer must be to grab a line
+const TICK = 0.05;       // NSE tick size
 
-export default function CandleChart({ candles, ma, height = 520, lines = [], showBB = false, showRSI = false, live = null, tfSeconds }: {
+const money = (n: number) =>
+  `${n < 0 ? "-" : "+"}₹${new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(n))}`;
+const pnlAt = (d: DragInfo, price: number) => (d.side === "BUY" ? price - d.entry : d.entry - price) * d.qty;
+const dragTitle = (d: DragInfo, price: number) => `${d.label} ${price.toFixed(2)} · ${money(pnlAt(d, price))}`;
+
+export default function CandleChart({ candles, ma, height = 520, lines = [], showBB = false, showRSI = false, live = null, tfSeconds, onLineDrag }: {
   candles: Candle[]; ma: { period: number; color: string }[]; height?: number; lines?: PriceLine[];
   showBB?: boolean; showRSI?: boolean;
   /** latest pushed price: moves the last candle (or opens the next one on an intraday timeframe) */
   live?: number | null; tfSeconds?: number;
+  /** a draggable line was dropped at a new price; resolve false to snap it back */
+  onLineDrag?: (id: string, price: number) => Promise<boolean>;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -45,9 +56,82 @@ export default function CandleChart({ candles, ma, height = 520, lines = [], sho
     priceLinesRef.current.forEach((pl) => series.removePriceLine(pl));
     // Your own entry / stop-loss / target levels (with the strategy name on the entry line)
     priceLinesRef.current = list.map((l) => series.createPriceLine({
-      price: l.price, color: l.color, lineWidth: 1, lineStyle: l.dashed ? 2 : 0, axisLabelVisible: true, title: l.title,
+      price: l.price, color: l.color, lineWidth: l.drag ? 2 : 1, lineStyle: l.dashed ? 2 : 0, axisLabelVisible: true,
+      title: l.drag ? dragTitle(l.drag, l.price) : l.title,
     }));
   };
+  const draggingRef = useRef(false);
+  const onDragRef = useRef(onLineDrag);
+  onDragRef.current = onLineDrag;
+
+  // Drag a stop-loss / target line up or down; on release it is saved at that price.
+  useEffect(() => {
+    const box = el.current;
+    if (!box) return;
+    let drag: { idx: number; info: DragInfo; price: number } | null = null;
+    const setDrag = (d: typeof drag) => { drag = d; draggingRef.current = !!d; };
+
+    const hit = (y: number) => {
+      const s = seriesRef.current;
+      if (!s) return -1;
+      let best = -1, bestD = HIT_PX;
+      linesRef.current.forEach((l, i) => {
+        if (!l.drag) return;
+        const c = s.priceToCoordinate(l.price);
+        if (c != null && Math.abs(c - y) <= bestD) { best = i; bestD = Math.abs(c - y); }
+      });
+      return best;
+    };
+    const localY = (e: PointerEvent) => e.clientY - box.getBoundingClientRect().top;
+    const lock = (on: boolean) => chartRef.current?.applyOptions({ handleScroll: !on, handleScale: !on });
+    const block = (e: Event) => { if (drag) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); } };
+
+    const down = (e: PointerEvent) => {
+      const i = hit(localY(e));
+      if (i < 0) return;
+      const l = linesRef.current[i];
+      setDrag({ idx: i, info: l.drag!, price: l.price });
+      lock(true);
+      box.setPointerCapture(e.pointerId);
+      e.stopPropagation(); e.preventDefault();
+    };
+    const move = (e: PointerEvent) => {
+      const s = seriesRef.current;
+      if (!drag) { box.style.cursor = hit(localY(e)) >= 0 ? "ns-resize" : ""; return; }
+      e.stopPropagation(); e.preventDefault();
+      const raw = s?.coordinateToPrice(localY(e));
+      if (raw == null || raw <= 0) return;
+      const p = Math.round(raw / TICK) * TICK;
+      drag.price = p;
+      priceLinesRef.current[drag.idx]?.applyOptions({ price: p, title: dragTitle(drag.info, p) });
+    };
+    const up = async (e: PointerEvent) => {
+      if (!drag) return;
+      const d = drag;
+      setDrag(null);
+      lock(false);
+      if (box.hasPointerCapture(e.pointerId)) box.releasePointerCapture(e.pointerId);
+      e.stopPropagation();
+      const orig = linesRef.current[d.idx]?.price;
+      if (orig == null || Math.abs(orig - d.price) < TICK / 2) return;
+      const ok = onDragRef.current ? await onDragRef.current(d.info.id, Number(d.price.toFixed(2))) : false;
+      if (!ok && seriesRef.current) applyLines(seriesRef.current, linesRef.current);   // snap back
+    };
+
+    box.addEventListener("pointerdown", down, true);
+    box.addEventListener("pointermove", move, true);
+    box.addEventListener("pointerup", up, true);
+    box.addEventListener("pointercancel", up, true);
+    // keep the chart itself from panning while a line is held
+    (["mousedown", "mousemove", "touchstart", "touchmove"] as const).forEach((t) => box.addEventListener(t, block, { capture: true, passive: false }));
+    return () => {
+      box.removeEventListener("pointerdown", down, true);
+      box.removeEventListener("pointermove", move, true);
+      box.removeEventListener("pointerup", up, true);
+      box.removeEventListener("pointercancel", up, true);
+      (["mousedown", "mousemove", "touchstart", "touchmove"] as const).forEach((t) => box.removeEventListener(t, block, { capture: true }));
+    };
+  }, []);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!el.current) return;
@@ -109,7 +193,7 @@ export default function CandleChart({ candles, ma, height = 520, lines = [], sho
 
   // entry / SL / target lines change in place: no rebuild, zoom untouched
   useEffect(() => {
-    if (seriesRef.current) applyLines(seriesRef.current, linesRef.current);
+    if (seriesRef.current && !draggingRef.current) applyLines(seriesRef.current, linesRef.current);
   }, [linesKey]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // live price: update the last candle in place; on intraday timeframes open the next candle when its time has come (keeps the broker's alignment)

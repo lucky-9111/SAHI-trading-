@@ -12,7 +12,7 @@ import StrategyContext, { useSymbolContext } from "../components/StrategyContext
 import { BackBar, Chip, EmptyState, Flash, Sheet } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
 import { ApiError, api } from "../services/api";
-import { changeText, pnlClass, price } from "../utils/format";
+import { changeText, inr, pnlClass, price } from "../utils/format";
 import { useLiveRows, useLiveTick } from "../utils/liveSocket";
 import { displayName, pushRecent } from "../utils/names";
 
@@ -80,13 +80,14 @@ export default function TradePage() {
   const viewParam = params.get("view");      // "options": open on the option chain
   const nav = useNavigate();
   const stockUrl = `/trade?symbol=${encodeURIComponent(symbol ?? "")}&exchange=${exchange}`;
-  const { accounts } = useAuth();
+  const { accounts, accountId } = useAuth();
   const isCommodity = exchange === "MCX";
   const isIndexU = !!symbol && INDEX_NAMES.includes(symbol);   // NIFTY, BANKNIFTY... (not tradable itself)
   const isStock = !!symbol && !isIndexU && !isCommodity;
 
   const [quote, setQuote] = useState<QuoteRow | null>(null);
   const [note, setNote] = useState("");
+  const [noteBad, setNoteBad] = useState(false);
   const [fno, setFno] = useState<Fno | null>(null);
   const [seg, setSeg] = useState<Seg>("equity");
   const [futSym, setFutSym] = useState<string | null>(null);
@@ -104,12 +105,34 @@ export default function TradePage() {
 
   const lines = useMemo<PriceLine[]>(() => {
     if (!ctx || seg !== "equity" || !isStock) return [];
-    return ctx.positions.filter((p) => p.symbol === symbol).flatMap((p): PriceLine[] => [
-      { price: Number(p.avg_price), color: "#2563eb", title: `${p.side === "BUY" ? "BUY" : "SELL"} ${p.quantity} · ${p.strategy}` },
-      ...(p.stop_loss ? [{ price: Number(p.stop_loss), color: "#d33a3a", title: "SL", dashed: true }] : []),
-      ...(p.target ? [{ price: Number(p.target), color: "#1a9a6b", title: "Target", dashed: true }] : []),
-    ]);
+    return ctx.positions.filter((p) => p.symbol === symbol).flatMap((p): PriceLine[] => {
+      const base = { side: p.side, qty: p.quantity, entry: Number(p.avg_price) };
+      const pnl = p.unrealized_pnl != null ? ` · ${inr(p.unrealized_pnl, true)}` : "";
+      return [
+        { price: Number(p.avg_price), color: "#2563eb", title: `${p.side === "BUY" ? "BUY" : "SELL"} ${p.quantity} · ${p.strategy}${pnl}` },
+        // drag these up / down on the chart to trail the stop loss or move the target
+        ...(p.stop_loss ? [{ price: Number(p.stop_loss), color: "#d33a3a", title: "SL", dashed: true, drag: { id: `sl:${p.id}`, label: "SL", ...base } }] : []),
+        ...(p.target ? [{ price: Number(p.target), color: "#1a9a6b", title: "Target", dashed: true, drag: { id: `tg:${p.id}`, label: "Target", ...base } }] : []),
+      ];
+    });
   }, [ctx, seg, symbol, isStock]);
+
+  const flash = (msg: string, bad = false) => {
+    setNote(msg); setNoteBad(bad);
+    setTimeout(() => setNote(""), 3500);
+  };
+  const onLineDrag = async (id: string, level: number): Promise<boolean> => {
+    const [kind, pid] = id.split(":");
+    try {
+      await api(`/api/accounts/${accountId}/positions/${pid}`, { method: "PATCH", json: kind === "sl" ? { stop_loss: level } : { target: level } });
+      flash(`${kind === "sl" ? "Stop loss" : "Target"} moved to ${price(level)}`);
+      setCtxKey((k) => k + 1);
+      return true;
+    } catch (e) {
+      flash((e as Error).message, true);
+      return false;
+    }
+  };
 
   useEffect(() => {
     if (!symbol || !isStock) return;
@@ -173,9 +196,8 @@ export default function TradePage() {
     try {
       const lists = await api<{ id: number }[]>("/api/watchlists");
       await api(`/api/watchlists/${lists[0].id}/items`, { method: "POST", json: { symbol, exchange } });
-      setSaved(true); setNote(`${displayName(symbol ?? "")} added to your watchlist`);
-    } catch (e) { setNote((e as Error).message); }
-    setTimeout(() => setNote(""), 3500);
+      setSaved(true); flash(`${displayName(symbol ?? "")} added to your watchlist`);
+    } catch (e) { flash((e as Error).message, true); }
   };
 
   if (accounts.length === 0) return <div className="p-6 text-muted">Create a virtual portfolio on Home first.</div>;
@@ -234,14 +256,14 @@ export default function TradePage() {
         {title}
         {isStock && <button className="btn-ghost" onClick={addToWatchlist}>{saved ? <BookmarkCheck size={17} /> : <Bookmark size={17} />} Watchlist</button>}
       </div>
-      {note && <div role="status" className="mx-4 lg:mx-0 mb-2 rounded-2xl bg-buybg/70 px-4 py-2.5 text-[14px] lg:text-[15px] text-buy animate-fade">{note}</div>}
+      {note && <div role="status" className={`mx-4 lg:mx-0 mb-2 rounded-2xl px-4 py-2.5 text-[14px] lg:text-[15px] animate-fade ${noteBad ? "bg-sellbg text-sell" : "bg-buybg/70 text-buy"}`}>{note}</div>}
 
       {fnoError && <div role="alert" className="mx-4 lg:mx-0 mt-2 text-[13px] lg:text-[14px] text-down">{fnoError}</div>}
 
       <div className="lg:grid lg:grid-cols-[1fr_360px] lg:gap-5 lg:items-start lg:mt-3">
         <div className="min-w-0 space-y-5">
           <div className="pt-3 lg:pt-0 lg:card lg:p-4">
-            {chartSymbol ? <ChartView key={chartSymbol + seg} symbol={chartSymbol} exchange={chartExchange} height={seg === "options" ? 300 : chartH} lines={lines} />
+            {chartSymbol ? <ChartView key={chartSymbol + seg} symbol={chartSymbol} exchange={chartExchange} height={seg === "options" ? 300 : chartH} lines={lines} onLineDrag={onLineDrag} />
               : !fnoError && <div className="skeleton mx-4 lg:mx-0" style={{ height: chartH }} />}
           </div>
 

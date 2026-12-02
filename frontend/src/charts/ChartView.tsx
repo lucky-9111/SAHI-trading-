@@ -7,18 +7,17 @@ const TIMEFRAMES = ["1m", "5m", "15m", "30m", "1h", "1d", "1w", "1M"] as const;
 const LABEL: Record<string, string> = { "1d": "D", "1w": "W", "1M": "M" };
 const MAS = [
   { period: 20, color: "#3b82f6" },
-  { period: 50, color: "#f59e0b" },
-  { period: 200, color: "#a855f7" },
 ];
 
 interface CandleResponse { candles: Candle[]; source: string; token?: string; exchange?: string; status: { state: string } }
 const TF_SECONDS: Record<string, number> = { "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600 };
 
-export default function ChartView({ symbol, exchange, height = 520, title, lines }: {
+export default function ChartView({ symbol, exchange, height = 520, title, lines, onLineDrag }: {
   symbol: string; exchange: string; height?: number; title?: string; lines?: PriceLine[];
+  onLineDrag?: (id: string, price: number) => Promise<boolean>;
 }) {
   const [tf, setTf] = useState<string>("15m");
-  const [maOn, setMaOn] = useState<Record<number, boolean>>({ 20: true, 50: true, 200: false });
+  const [maOn, setMaOn] = useState<Record<number, boolean>>({ 20: true });
   const [showBB, setShowBB] = useState(false);
   const [showRSI, setShowRSI] = useState(false);
   const { data, error, loading, retrying, reload } = useCandles<CandleResponse>(symbol, exchange, tf);
@@ -66,7 +65,7 @@ export default function ChartView({ symbol, exchange, height = 520, title, lines
             <button onClick={reload} className="mt-3 rounded-full border border-line px-3.5 py-1.5 text-[13px] hover:border-ink">Try again</button>
           </div>
         )}
-        {data && data.candles.length > 0 && <CandleChart candles={data.candles} ma={activeMas} height={height} lines={lines} showBB={showBB} showRSI={showRSI} live={fresh && tick ? tick.ltp : null} tfSeconds={TF_SECONDS[tf]} />}
+        {data && data.candles.length > 0 && <CandleChart candles={data.candles} ma={activeMas} height={height} lines={lines} showBB={showBB} showRSI={showRSI} live={fresh && tick ? tick.ltp : null} tfSeconds={TF_SECONDS[tf]} onLineDrag={onLineDrag} />}
       </div>
       {data && <div className="text-[11.5px] lg:text-[12px] text-faint px-4 lg:px-0">Source: {data.source} · {data.status.state} · Times in IST · Historical candles + live ticks</div>}
     </div>
