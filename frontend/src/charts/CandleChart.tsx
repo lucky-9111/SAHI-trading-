@@ -52,14 +52,46 @@ export default function CandleChart({ candles, ma, height = 520, lines = [], sho
   // Parents often pass a new array with the same levels (e.g. positions polled every 10 s): compare by value.
   const linesKey = JSON.stringify(lines);
 
+  // Line labels sit at the LEFT edge (HTML overlay), so they never cover today's candles next to the price axis.
+  const labelBoxRef = useRef<HTMLDivElement>(null);
+  const labelsRef = useRef<HTMLDivElement[]>([]);
+
   const applyLines = (series: ISeriesApi<"Candlestick">, list: PriceLine[]) => {
     priceLinesRef.current.forEach((pl) => series.removePriceLine(pl));
-    // Your own entry / stop-loss / target levels (with the strategy name on the entry line)
+    // Your own entry / stop-loss / target levels (with the strategy name on the entry line); the axis keeps only the price
     priceLinesRef.current = list.map((l) => series.createPriceLine({
-      price: l.price, color: l.color, lineWidth: l.drag ? 2 : 1, lineStyle: l.dashed ? 2 : 0, axisLabelVisible: true,
-      title: l.drag ? dragTitle(l.drag, l.price) : l.title,
+      price: l.price, color: l.color, lineWidth: l.drag ? 2 : 1, lineStyle: l.dashed ? 2 : 0, axisLabelVisible: true, title: "",
     }));
+    const box = labelBoxRef.current;
+    if (!box) return;
+    box.replaceChildren();
+    labelsRef.current = list.map((l) => {
+      const d = document.createElement("div");
+      d.textContent = l.drag ? dragTitle(l.drag, l.price) : l.title;
+      d.style.cssText = `position:absolute;left:8px;top:0;transform:translateY(-50%);display:none;white-space:nowrap;`
+        + `padding:1px 6px;border-radius:4px;font-size:11.5px;line-height:17px;color:#fff;background:${l.color};`;
+      box.appendChild(d);
+      return d;
+    });
   };
+
+  // keep the labels on their lines through zoom, scroll, autoscale and drags
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      const s = seriesRef.current, h = el.current?.clientHeight ?? 0;
+      labelsRef.current.forEach((d, i) => {
+        const pl = priceLinesRef.current[i];
+        const y = s && pl ? s.priceToCoordinate(pl.options().price) : null;
+        const show = y != null && y > 8 && y < h - 30;
+        d.style.display = show ? "block" : "none";
+        if (show) d.style.top = `${y}px`;
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
   const draggingRef = useRef(false);
   const onDragRef = useRef(onLineDrag);
   onDragRef.current = onLineDrag;
@@ -103,7 +135,9 @@ export default function CandleChart({ candles, ma, height = 520, lines = [], sho
       if (raw == null || raw <= 0) return;
       const p = Math.round(raw / TICK) * TICK;
       drag.price = p;
-      priceLinesRef.current[drag.idx]?.applyOptions({ price: p, title: dragTitle(drag.info, p) });
+      priceLinesRef.current[drag.idx]?.applyOptions({ price: p });
+      const lbl = labelsRef.current[drag.idx];
+      if (lbl) lbl.textContent = dragTitle(drag.info, p);
     };
     const up = async (e: PointerEvent) => {
       if (!drag) return;
@@ -212,5 +246,10 @@ export default function CandleChart({ candles, ma, height = 520, lines = [], sho
     s.update({ time: bar.time as UTCTimestamp, open: bar.open, high: bar.high, low: bar.low, close: bar.close });
   }, [live, tfSeconds]);
 
-  return <div ref={el} className="w-full" style={{ height }} />;
+  return (
+    <div className="relative w-full" style={{ height }}>
+      <div ref={el} className="w-full h-full" />
+      <div ref={labelBoxRef} className="absolute inset-0 pointer-events-none overflow-hidden z-[3]" />
+    </div>
+  );
 }
