@@ -181,7 +181,9 @@ export default function TradePage() {
   // a stock charts itself; an index charts its spot index; a future (or a commodity) charts the contract
   const chartSymbol = futureMode ? fut!.symbol : isStock && seg === "equity" ? symbol : fno?.chart_symbol ?? null;
   const chartExchange = futureMode ? fut!.exchange ?? "NFO" : isStock && seg === "equity" ? exchange : fno?.chart_exchange ?? exchange;
-  const headPrice = futureMode ? futLtp : isStock ? liveQuote?.ltp : fno?.spot;
+  // an index: price and day change from its snapshot (polled), the F&O spot until that arrives
+  const idxChange = isIndexU && snap?.ltp != null && snap.prev_close ? snap.ltp - snap.prev_close : null;
+  const headPrice = futureMode ? futLtp : isStock ? liveQuote?.ltp : isIndexU && snap?.ltp != null ? snap.ltp : fno?.spot;
 
   const contract: Contract | null =
     seg === "equity" && isStock ? { symbol, exchange, itype: "EQ", lot: 1, token: liveQuote?.token, pct: liveQuote?.pct, label: displayName(symbol) }
@@ -202,7 +204,7 @@ export default function TradePage() {
     ...(fno && fno.futures.length ? [{ key: "futures", label: "Futures", onClick: () => setFuturesOpen(true) }] : []),
     ...(fno && fno.option_expiries.length ? [
       { key: "optionChain", label: <>Option<br />Chain</>, onClick: () => { openOptions(); window.scrollTo({ top: 0, behavior: "smooth" }); } },
-      { key: "optionsScalper", label: <>Options<br />Scalper</>, onClick: () => comingSoon("Options Scalper") },
+      { key: "optionsScalper", label: <>Options<br />Scalper</>, onClick: () => nav(`/scalper?symbol=${encodeURIComponent(fno.underlying)}`) },
     ] : []),
   ];
 
@@ -211,12 +213,13 @@ export default function TradePage() {
       <button onClick={() => openSearch()} className="text-[15.5px] lg:text-[26px] leading-tight lg:leading-normal underline underline-offset-4 decoration-1 truncate max-w-full text-left">
         {futureMode && fno ? futLabel(fut!) : liveQuote?.name ?? displayName(symbol)}
       </button>
-      <div className="flex items-baseline gap-1.5 lg:gap-2 text-[17px] lg:text-[19px] whitespace-nowrap">
+      <div className="flex items-baseline gap-1.5 lg:gap-2 text-[17px] lg:text-[19px] whitespace-nowrap overflow-hidden">
         <span className="font-medium"><Flash value={headPrice}>{headPrice != null ? price(headPrice) : "—"}</Flash></span>
         {futureMode
-          ? futChange != null && <span className={`text-[15px] lg:text-[19px] ${pnlClass(futChange)}`}>{changeText(futChange.toFixed(2), futPct != null ? futPct.toFixed(2) : null)}</span>
-          : isStock && liveQuote && <span className={`text-[15px] lg:text-[19px] ${pnlClass(liveQuote.change ?? 0)}`}>{changeText(liveQuote.change, liveQuote.pct)}</span>}
-        <span className="text-muted text-[14px] lg:text-[15px] truncate">{isCommodity ? "MCX" : futureMode ? "NSE" : isIndexU ? "Index" : exchange}</span>
+          ? futChange != null && <span className={`text-[14.5px] lg:text-[19px] truncate ${pnlClass(futChange)}`}>{changeText(futChange.toFixed(2), futPct != null ? futPct.toFixed(2) : null)}</span>
+          : isStock ? liveQuote && <span className={`text-[14.5px] lg:text-[19px] truncate ${pnlClass(liveQuote.change ?? 0)}`}>{changeText(liveQuote.change, liveQuote.pct)}</span>
+            : idxChange != null && <span className={`text-[14.5px] lg:text-[19px] truncate ${pnlClass(idxChange)}`}>{changeText(idxChange.toFixed(2), ((idxChange / snap!.prev_close!) * 100).toFixed(2))}</span>}
+        <span className="text-muted text-[14px] lg:text-[15px] shrink-0">{isCommodity ? "MCX" : futureMode ? "NSE" : isIndexU ? "Index" : exchange}</span>
       </div>
     </div>
   );
@@ -239,6 +242,7 @@ export default function TradePage() {
                              expiries={fno.option_expiries}
                              onChart={() => nav(stockUrl, { replace: true })} onSearch={() => openSearch()}
                              onAnalytics={() => { nav(stockUrl, { replace: true }); setTab("analytics"); }}
+                             onScalper={() => nav(`/scalper?symbol=${encodeURIComponent(fno.underlying)}`)}
                              onTrade={(l, side) => { setLeg(l); setDeskSide(side); if (window.innerWidth < 1024) setSheet(side); }} />
         </div>
         <div className="hidden lg:block lg:sticky lg:top-[96px] lg:mt-[64px]">

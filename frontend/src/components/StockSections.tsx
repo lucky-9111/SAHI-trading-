@@ -167,7 +167,9 @@ export function LiveSnapshot({ snap, ltp }: { snap: Snapshot | null; ltp: number
       <h2 className="text-[18px] lg:text-[20px] text-ink mb-4">Live snapshot</h2>
       <div className="space-y-6">
         <RangeRow lowLabel="Today's low" low={dayLow} highLabel="Today's high" high={dayHigh} at={at} />
-        <RangeRow lowLabel="52 W Low" low={snap?.week52_low ?? null} highLabel="52 W High" high={snap?.week52_high ?? null} at={at} />
+        {/* the broker sends no 52-week range for indices */}
+        {!(snap && snap.week52_low == null && snap.week52_high == null) &&
+          <RangeRow lowLabel="52 W Low" low={snap?.week52_low ?? null} highLabel="52 W High" high={snap?.week52_high ?? null} at={at} />}
       </div>
       {more && (
         <div className="grid grid-cols-2 gap-x-6 gap-y-5 pt-7 animate-fade">

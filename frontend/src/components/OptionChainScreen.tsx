@@ -50,12 +50,12 @@ function BasketSwitch({ on, onChange }: { on: boolean; onChange: (v: boolean) =>
   );
 }
 
-export default function OptionChainScreen({ underlying, title, spot, change, pct, venue, expiries, onChart, onSearch, onTrade, onAnalytics }: {
+export default function OptionChainScreen({ underlying, title, spot, change, pct, venue, expiries, onChart, onSearch, onTrade, onAnalytics, onScalper }: {
   underlying: string; title: string; spot: number | null; change: number | null; pct: number | null; venue: string;
   expiries: string[]; onChart: () => void; onSearch: () => void;
   /** open the order panel for this contract */
   onTrade: (leg: PickedLeg, side: "BUY" | "SELL") => void;
-  onAnalytics: () => void;
+  onAnalytics: () => void; onScalper: () => void;
 }) {
   const nav = useNavigate();
   const { accountId } = useAuth();
@@ -74,8 +74,6 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
   const [placing, setPlacing] = useState(false);
   const [results, setResults] = useState<{ label: string; ok: boolean; text: string }[] | null>(null);
   const [picked, setPicked] = useState<PickedLeg | null>(null);
-  const [toast, setToast] = useState("");
-  const say = (t: string) => { setToast(t); setTimeout(() => setToast(""), 3000); };
 
   useEffect(() => { if (!expiries.includes(expiry)) setExpiry(expiries[0] ?? ""); }, [expiries, expiry]);
   useEffect(() => {
@@ -232,7 +230,7 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
         <button onClick={onAnalytics} className="shrink-0 whitespace-nowrap h-[33px] px-4 rounded-full bg-white flex items-center gap-2.5 text-[14.5px] lg:text-[16px] press lg:border lg:border-line">
           <span className="h-[9px] w-[9px] rounded-full bg-[#d93636]" /> Options analytics
         </button>
-        <button onClick={() => say("Options Scalper is coming soon")} className="shrink-0 whitespace-nowrap h-[33px] px-3.5 rounded-full bg-white flex items-center gap-2 text-[14.5px] lg:text-[16px] press lg:border lg:border-line">
+        <button onClick={onScalper} className="shrink-0 whitespace-nowrap h-[33px] px-3.5 rounded-full bg-white flex items-center gap-2 text-[14.5px] lg:text-[16px] press lg:border lg:border-line">
           <span className="h-[20px] w-[20px] rounded-[5px] grid place-items-center bg-[#7a1149]"><Zap size={12} strokeWidth={2.4} color="#fff" /></span> Options Scalper
         </button>
       </div>
@@ -314,7 +312,6 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
         </div>
       </div>
 
-      {toast && <div role="status" className="fixed left-1/2 -translate-x-1/2 bottom-24 z-[60] rounded-full bg-ink text-white px-4 py-2 text-[14px] animate-fade">{toast}</div>}
 
       {/* basket bar */}
       {basketOn && basket.length > 0 && (

@@ -45,7 +45,7 @@ const f2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, 
 export default function CandleChart({
   candles, ma, height = 520, lines = [], showBB = false, live = null, tfSeconds, onLineDrag,
   type = "candles", showVolume = true, grid = false, hiLo = true, rangeDays = null, sync,
-  drawMode = null, drawings = [], onDraw, fullscreen = false, onFullscreen,
+  drawMode = null, drawings = [], onDraw, fullscreen = false, onFullscreen, crosshairAt, onCrosshair, topMargin = 0.1,
 }: {
   candles: Candle[]; ma: { period: number; color: string }[]; height?: number; lines?: PriceLine[]; showBB?: boolean;
   /** latest pushed price: moves the last candle (or opens the next one on an intraday timeframe) */
@@ -61,7 +61,13 @@ export default function CandleChart({
   sync?: ChartSync;
   drawMode?: DrawMode; drawings?: Drawing[]; onDraw?: (d: Drawing) => void;
   fullscreen?: boolean; onFullscreen?: () => void;
+  /** crosshair sync between charts: show the crosshair at this bar time (null hides it) / report where the user points */
+  crosshairAt?: number | null; onCrosshair?: (time: number | null) => void;
+  /** empty share of the height above the highest bar (room for a pill over the chart) */
+  topMargin?: number;
 }) {
+  const onCrossRef = useRef(onCrosshair);
+  onCrossRef.current = onCrosshair;
   const el = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | ISeriesApi<"Line"> | null>(null);
@@ -332,7 +338,7 @@ export default function CandleChart({
       layout: { background: { type: ColorType.Solid, color: "#ffffff" }, textColor: "#333333", fontSize: 11.5,
                 fontFamily: "Figtree, Inter, system-ui, sans-serif", attributionLogo: false },
       grid: { vertLines: { color: "#f1f3f5", visible: grid }, horzLines: { color: "#f1f3f5", visible: grid } },
-      rightPriceScale: { borderColor: "#e6e8eb", minimumWidth: AXIS_WIDTH, scaleMargins: { top: 0.1, bottom: showVolume ? 0.16 : 0.06 } },
+      rightPriceScale: { borderColor: "#e6e8eb", minimumWidth: AXIS_WIDTH, scaleMargins: { top: topMargin, bottom: showVolume ? 0.16 : 0.06 } },
       timeScale: { borderColor: "#e6e8eb", timeVisible: true, secondsVisible: false, tickMarkFormatter: tickMark, rightOffset: 4 },
       localization: { timeFormatter: (t: Time) => crosshairTime(t, intraday) },
       crosshair: { mode: 0 },
@@ -362,6 +368,7 @@ export default function CandleChart({
     const index = new Map(candles.map((c, i) => [c.time, i]));
     chart.subscribeCrosshairMove((param) => {
       const t = param.time as number | undefined;
+      if (param.sourceEvent || !param.point) onCrossRef.current?.(param.point && t != null ? t : null);   // only the user's own pointer
       const bars = barsRef.current;
       const i = t != null ? index.get(t) ?? (bars.at(-1)?.time === t ? bars.length - 1 : undefined) : undefined;
       if (i == null || !param.point) { hoverRef.current = false; setOhlc(null); return; }
@@ -408,6 +415,17 @@ export default function CandleChart({
       chart.remove(); chartRef.current = null; seriesRef.current = null; priceLinesRef.current = [];
     };
   }, [candles, ma, showBB, type, showVolume]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // another chart's crosshair: put ours on the same bar time (the last bar at or before it)
+  useEffect(() => {
+    const chart = chartRef.current, s = seriesRef.current, bars = barsRef.current;
+    if (!chart || !s || crosshairAt === undefined) return;
+    if (crosshairAt == null || !bars.length) { chart.clearCrosshairPosition(); return; }
+    let lo = 0, hi = bars.length - 1;
+    if (crosshairAt < bars[0].time) { chart.clearCrosshairPosition(); return; }
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (bars[mid].time <= crosshairAt) lo = mid; else hi = mid - 1; }
+    chart.setCrosshairPosition(bars[lo].close, bars[lo].time as UTCTimestamp, s);
+  }, [crosshairAt]);
 
   useEffect(() => {
     chartRef.current?.applyOptions({ grid: { vertLines: { visible: grid }, horzLines: { visible: grid } } });

@@ -115,7 +115,7 @@ def chain(underlying: str, expiry: date = Query(...), _: User = Depends(current_
         return {"instrument_id": c.id, "symbol": c.symbol, "lot_size": c.lot_size, "token": c.token, "exchange": c.exchange,
                 "ltp": str(q.ltp) if q else None, "pct": str(q.pct) if q else None,
                 "prev_close": str(q.prev_close) if q else None, "change": str(q.change) if q else None,
-                "oi": q.oi if q else None, "oi_pct": oi_chg.get((c.exchange, c.token)) if q else None}
+                "oi": q.oi if q else None, "volume": q.volume if q else None, "oi_pct": oi_chg.get((c.exchange, c.token)) if q else None}
 
     by = {(c.strike, c.option_type): c for c in shown}
     return {"underlying": u, "expiry": expiry.isoformat(), "spot": spot["ltp"], "atm_strike": str(atm) if atm else None,

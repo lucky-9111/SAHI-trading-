@@ -149,6 +149,15 @@ class AngelProvider:
                     log.warning("Angel One rate limited; serving the last good %s candles of token %s", interval, token)
                     return stale
                 raise
+            except ProviderError as e:
+                if isinstance(e, NoData):
+                    raise
+                # a dropped connection / timeout: the last good chart (a few minutes old at most) beats an error
+                stale = self._stale_candles(exchange, token, interval, params["fromdate"])
+                if stale is not None:
+                    log.warning("Angel One candle call failed (%s); serving the last good %s candles of token %s", e, interval, token)
+                    return stale
+                raise
             data = res.get("data") or []
             if not data:
                 raise NoData("No candles returned for this range")
@@ -211,9 +220,12 @@ class AngelProvider:
         return res
 
     def _request_once(self, call, name: str = "other") -> dict:
-        with self._lock:
-            for attempt in (1, 2):
+        """The lock only serialises login and the spacing between call STARTS (Angel's per-second limits). The network call itself
+        runs outside it: a slow or timing-out request (a candle fetch can hang for 7 s) must not hold up quotes, chains and orders."""
+        for attempt in (1, 2):
+            with self._lock:
                 self._ensure()
+                client = self._client
                 now = time.time()
                 wait = MIN_CALL_GAP - (now - self._last_call)
                 if name == "candles":
@@ -221,24 +233,26 @@ class AngelProvider:
                 if wait > 0:
                     time.sleep(wait)
                 self._last_call = self._last_by[name] = time.time()
-                try:
-                    res = call(self._client)
-                except Exception as e:
-                    if is_rate_limit(str(e)):
-                        raise RateLimited("Angel One rate limit hit, retry in a few seconds") from e
-                    self._last_error = f"Request failed: {type(e).__name__}"
-                    raise ProviderError(self._last_error) from e
-                if res and res.get("status"):
-                    self._last_ok = time.time()
-                    return res
-                code = str((res or {}).get("errorcode", ""))
-                if attempt == 1 and code in ("AG8001", "AG8002", "AB1010"):  # invalid/expired token
-                    self._client = None  # force fresh login, retry once
-                    continue
-                if is_rate_limit(str((res or {}).get("message", "")), code):
-                    raise RateLimited("Angel One rate limit hit, retry in a few seconds")
-                raise ProviderError((res or {}).get("message") or "Angel One returned an error")
-            raise ProviderError("Angel One session could not be re-established")
+            try:
+                res = call(client)
+            except Exception as e:
+                if is_rate_limit(str(e)):
+                    raise RateLimited("Angel One rate limit hit, retry in a few seconds") from e
+                self._last_error = f"Request failed: {type(e).__name__}"
+                raise ProviderError(self._last_error) from e
+            if res and res.get("status"):
+                self._last_ok = time.time()
+                return res
+            code = str((res or {}).get("errorcode", ""))
+            if attempt == 1 and code in ("AG8001", "AG8002", "AB1010"):  # invalid/expired token
+                with self._lock:
+                    if self._client is client:
+                        self._client = None  # force a fresh login (once, even if several calls saw the expiry), retry once
+                continue
+            if is_rate_limit(str((res or {}).get("message", "")), code):
+                raise RateLimited("Angel One rate limit hit, retry in a few seconds")
+            raise ProviderError((res or {}).get("message") or "Angel One returned an error")
+        raise ProviderError("Angel One session could not be re-established")
 
 
 provider = AngelProvider()

@@ -23,7 +23,8 @@ export function useCandles<T>(symbol: string, exchange: string, timeframe: strin
         .then((r) => { if (!stale) { setData(r); setLoading(false); } })
         .catch((e) => {
           if (stale) return;
-          if (e instanceof ApiError && e.status === 429 && n < RETRY_DELAYS.length) {
+          // rate limited (429) or a broker hiccup (502 / 503 / 504): try again with backoff before showing an error
+          if (e instanceof ApiError && [429, 502, 503, 504].includes(e.status) && n < RETRY_DELAYS.length) {
             setRetry(n + 1);
             timer = setTimeout(() => attempt(n + 1), RETRY_DELAYS[n]);
             return;

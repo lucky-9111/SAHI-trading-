@@ -142,3 +142,24 @@ def test_similar_stocks_same_industry(client, auth, feed, seeded):
     assert "TCS" not in syms and syms[0] == "INFY"                  # only peers present in the instrument master
     assert d["items"][0]["name"] == "Infosys"
     assert client.get("/api/market/similar/UNKNOWNX", headers=auth).json()["items"] == []
+
+
+def test_quotes_survive_a_dropped_broker_call(monkeypatch):
+    import time as _t
+    from app.market_data.provider import ProviderError
+    pricing._qcache.clear()
+    monkeypatch.setattr(angel.provider, "get_market_data", lambda et: [FEED["2885"]])
+    first = pricing.get_quotes([("NSE", "2885")])
+    # 20 s later the fresh cache has run out and the broker times out: the 20 s old quote is shown
+    ts, q = pricing._qcache[("NSE", "2885")]
+    pricing._qcache[("NSE", "2885")] = (ts - 20, q)
+
+    def down(et):
+        raise ProviderError("Request failed: ConnectTimeout")
+
+    monkeypatch.setattr(angel.provider, "get_market_data", down)
+    assert pricing.get_quotes([("NSE", "2885")]) == first
+    # older than a minute: no longer shown
+    pricing._qcache[("NSE", "2885")] = (_t.time() - 120, q)
+    with pytest.raises(pricing.PriceUnavailable):
+        pricing.get_quotes([("NSE", "2885")])

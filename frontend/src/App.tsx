@@ -9,6 +9,7 @@ import LoginPage from "./pages/LoginPage";
 import OrderBookPage from "./pages/OrderBookPage";
 import PositionsPage from "./pages/PositionsPage";
 import ProfilePage from "./pages/ProfilePage";
+import ScalperPage from "./pages/ScalperPage";
 import SettingsPage from "./pages/SettingsPage";
 import TradeBookPage from "./pages/TradeBookPage";
 import TradePage from "./pages/TradePage";
@@ -24,6 +25,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/admin/*" element={<Suspense fallback={spinner}><ConsoleApp kind="admin" /></Suspense>} />
+      <Route path="/scalper" element={<ScalperPage />} />
       <Route path="/dev/*" element={<Suspense fallback={spinner}><ConsoleApp kind="dev" /></Suspense>} />
       <Route element={<AppLayout />}>
         <Route path="/" element={<HomePage />} />

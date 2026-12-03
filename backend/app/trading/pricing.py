@@ -56,6 +56,7 @@ class Quote:
 
 
 QUOTE_TTL = 10.0
+QUOTE_STALE_MAX = 60.0   # seconds an old quote may be shown while the broker is not answering
 _qcache: dict[tuple[str, str], tuple[float, Quote | None]] = {}  # None = provider returned nothing (negative cache)
 
 
@@ -88,6 +89,12 @@ def get_quotes(specs: list[tuple[str, str]], ttl: float = QUOTE_TTL) -> dict[tup
                         if (ex, tok) not in out:
                             _qcache[(ex, tok)] = (time.time(), None)
         except ProviderError as e:
+            # a dropped call / timeout: quotes up to a minute old beat an empty screen (display only; fills use execution_quote)
+            for ex, toks in need.items():
+                for tok in toks:
+                    hit = _qcache.get((ex, tok))
+                    if (ex, tok) not in out and hit and hit[1] is not None and now - hit[0] <= QUOTE_STALE_MAX:
+                        out[(ex, tok)] = hit[1]
             if not out:
                 raise PriceUnavailable(str(e)) from e
     return out

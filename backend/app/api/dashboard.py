@@ -31,6 +31,8 @@ def dashboard(acc: TradingAccount = Depends(owned_account), db: Session = Depend
     wins = db.scalar(select(func.count()).select_from(Trade).where(Trade.account_id == acc.id,
                                                                     Trade.net_pnl > 0)) or 0
     total_pnl = realized + unrealized
+    realized_today = Decimal(str(db.scalar(select(func.coalesce(func.sum(Trade.net_pnl), 0)).where(
+        Trade.account_id == acc.id, Trade.exit_time >= day_start_utc()))))
     orders_today = db.scalar(select(func.count()).select_from(Order).where(
         Order.account_id == acc.id, Order.created_at >= day_start_utc())) or 0
     recent = db.scalars(select(Trade).where(Trade.account_id == acc.id).order_by(Trade.id.desc()).limit(8)).all()
@@ -44,6 +46,8 @@ def dashboard(acc: TradingAccount = Depends(owned_account), db: Session = Depend
             "total_virtual_capital": balance + invested + unrealized,
         },
         "pnl": {"realized": realized, "unrealized": unrealized, "total": total_pnl,
+                # today: trades closed today + open positions (the scalper's P&L pill)
+                "today": realized_today + unrealized,
                 "return_pct": float(total_pnl / acc.initial_capital * 100) if acc.initial_capital else 0},
         "stats": {"open_positions": len(positions), "total_trades": total_trades,
                   "win_rate": float(Decimal(wins) / total_trades * 100) if total_trades else None,

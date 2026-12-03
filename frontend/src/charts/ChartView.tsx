@@ -1,4 +1,4 @@
-import { Check, Pencil, Settings, TrendingUp, Minus, Trash2, X } from "lucide-react";
+import { ArrowLeftRight, Check, Pencil, Plus, Settings, TrendingUp, Minus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Segmented, Sheet, Switch } from "../components/ui";
 import { useLiveTick } from "../utils/liveSocket";
@@ -8,7 +8,19 @@ import RsiPane from "./RsiPane";
 import { useCandles } from "./useCandles";
 
 interface CandleResponse { candles: Candle[]; source: string; token?: string; exchange?: string; status: { state: string } }
-const TF_SECONDS: Record<string, number> = { "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600 };
+/** seconds per candle of an intraday timeframe ("10m" = 600, "4h" = 14400); undefined for daily and longer */
+export function tfSeconds(tf: string): number | undefined {
+  const m = /^(\d+)(m|h)$/.exec(tf);
+  return m ? Number(m[1]) * (m[2] === "h" ? 3600 : 60) : undefined;
+}
+// interval sheet of the scalper: minute / hour / day groups (custom minutes are added by the user)
+const SCALPER_MINUTES = ["1m", "2m", "3m", "5m", "10m", "15m", "25m", "30m", "75m", "125m"];
+const SCALPER_HOURS = ["1h", "4h"];
+const SCALPER_DAYS: [string, string][] = [["1d", "1d"], ["1w", "1w"], ["1M", "1mo"]];
+const CUSTOM_KEY = "sahi.intervals.custom";
+function loadCustom(): string[] {
+  try { return JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? "[]"); } catch { return []; }
+}
 
 const INTERVALS: [string, string, string][] = [
   ["1m", "1m", "1 minute"], ["5m", "5m", "5 minutes"], ["15m", "15m", "15 minutes"], ["30m", "30m", "30 minutes"],
@@ -25,8 +37,8 @@ interface Prefs { range: string; tf: string; rsi: boolean; ma: boolean; bb: bool
 const DEFAULTS: Prefs = { range: "1d", tf: "5m", rsi: true, ma: false, bb: false, type: "candles", volume: true, grid: false, hiLo: true };
 const PREFS_KEY = "sahi.chart.v1";
 
-function loadPrefs(): Prefs {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") }; } catch { return DEFAULTS; }
+function loadPrefs(key: string, base: Prefs): Prefs {
+  try { return { ...base, ...JSON.parse(localStorage.getItem(key) ?? "{}") }; } catch { return base; }
 }
 function loadDrawings(key: string): Drawing[] {
   try { return JSON.parse(localStorage.getItem(key) ?? "[]"); } catch { return []; }
@@ -40,6 +52,20 @@ function Tool({ top, label, onClick, on }: { top: ReactNode; label: string; onCl
       <span className="h-[18px] flex items-center text-[13.5px] lg:text-[14.5px] leading-none text-ink">{top}</span>
       <span className="text-[12.5px] lg:text-[13.5px] leading-tight text-ink truncate max-w-full">{label}</span>
     </button>
+  );
+}
+
+/** 3-column pills of intervals; the chosen one has a dark border and a tick. */
+function IntervalGrid({ items, value, onPick }: { items: [string, string][]; value: string; onPick: (tf: string) => void }) {
+  return (
+    <div className="grid grid-cols-3 gap-x-3 gap-y-3">
+      {items.map(([t, label]) => (
+        <button key={t} onClick={() => onPick(t)}
+                className={`h-[32px] rounded-full flex items-center justify-center gap-2 text-[15.5px] press ${t === value ? "border-[1.5px] border-ink text-ink" : "border border-line text-[#444]"}`}>
+          {label}{t === value && <Check size={16} strokeWidth={1.8} />}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -62,20 +88,42 @@ function SwitchRow({ label, sub, on, onChange }: { label: string; sub?: string; 
   );
 }
 
-export default function ChartView({ symbol, exchange, height = 300, lines, onLineDrag }: {
+export default function ChartView({ symbol, exchange, height = 300, lines, onLineDrag, variant = "page", prefsKey = PREFS_KEY,
+  tf: tfProp, onTf, menuOpen = false, onMenuClose, crosshairAt, onCrosshair }: {
   symbol: string; exchange: string; height?: number; lines?: PriceLine[];
   onLineDrag?: (id: string, price: number) => Promise<boolean>;
+  /** "scalper": no tool boxes or full screen; the interval pill of the card opens one sheet with the tools and every interval */
+  variant?: "page" | "scalper"; prefsKey?: string;
+  /** controlled interval (the scalper syncs it between charts) */
+  tf?: string; onTf?: (tf: string) => void;
+  menuOpen?: boolean; onMenuClose?: () => void;
+  crosshairAt?: number | null; onCrosshair?: (time: number | null) => void;
 }) {
-  const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
+  const scalper = variant === "scalper";
+  const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs(prefsKey, scalper ? { ...DEFAULTS, rsi: false, tf: "5m" } : DEFAULTS));
   const set = (p: Partial<Prefs>) => setPrefs((old) => {
     const next = { ...old, ...p };
-    try { localStorage.setItem(PREFS_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+    try { localStorage.setItem(prefsKey, JSON.stringify(next)); } catch { /* private mode */ }
     return next;
   });
+  const tf = tfProp ?? prefs.tf;
+  const setTf = (t: string) => { if (onTf) onTf(t); else set({ tf: t }); };
+  const [custom, setCustom] = useState<string[]>(loadCustom);
+  const [adding, setAdding] = useState(false);
+  const [newMin, setNewMin] = useState("");
+  const addCustom = () => {
+    const n = Math.round(Number(newMin));
+    if (!(n >= 1 && n <= 375)) return;
+    const t = `${n}m`;
+    const next = SCALPER_MINUTES.includes(t) || custom.includes(t) ? custom : [...custom, t].sort((a, b) => parseInt(a) - parseInt(b));
+    setCustom(next);
+    try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+    setAdding(false); setNewMin(""); setTf(t); onMenuClose?.();
+  };
   const [sheet, setSheet] = useState<"range" | "interval" | "indicators" | "drawing" | "settings" | null>(null);
   const [full, setFull] = useState(false);
   const [drawMode, setDrawMode] = useState<DrawMode>(null);
-  const drawKey = `sahi.draw.${exchange}.${symbol}.${prefs.tf}`;
+  const drawKey = `sahi.draw.${exchange}.${symbol}.${tf}`;
   const [drawings, setDrawings] = useState<Drawing[]>(() => loadDrawings(drawKey));
   useEffect(() => { setDrawings(loadDrawings(drawKey)); setDrawMode(null); }, [drawKey]);
   const saveDrawings = (d: Drawing[]) => {
@@ -83,13 +131,13 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
     try { localStorage.setItem(drawKey, JSON.stringify(d)); } catch { /* private mode */ }
   };
 
-  const { data, error, loading, retrying, reload } = useCandles<CandleResponse>(symbol, exchange, prefs.tf);
+  const { data, error, loading, retrying, reload } = useCandles<CandleResponse>(symbol, exchange, tf);
   const { tick, fresh } = useLiveTick(data?.exchange, data?.token);
   const live = fresh && tick ? tick.ltp : null;
   const sync = useMemo(() => new ChartSync(), []);
   const ma = useMemo(() => (prefs.ma ? [MA] : []), [prefs.ma]);
   const range = RANGES.find((r) => r[0] === prefs.range) ?? RANGES[0];
-  const interval = INTERVALS.find((i) => i[0] === prefs.tf) ?? INTERVALS[1];
+  const interval = INTERVALS.find((i) => i[0] === tf) ?? [tf, tf, tf];
 
   // full screen: the page behind does not scroll, Esc leaves
   useEffect(() => {
@@ -107,7 +155,8 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
     return () => window.removeEventListener("resize", on);
   }, []);
   const rsiH = full ? 130 : 112;
-  const chartH = full ? Math.max(240, vh - 56 - 62 - (prefs.rsi ? rsiH : 0)) : height;
+  const chartH = full ? Math.max(240, vh - 56 - 62 - (prefs.rsi ? rsiH : 0))
+    : scalper ? Math.max(120, height - (prefs.rsi ? 96 : 0)) : height;
 
   const candles = data?.candles;
   const has = !!candles && candles.length > 0;
@@ -137,11 +186,12 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
         )}
         {data && !has && <div className="grid place-items-center text-[14px] text-muted" style={{ height: chartH }}>No candles for this interval yet.</div>}
         {has && (
-          <CandleChart key={`${symbol}:${prefs.tf}`} candles={candles} ma={ma} height={chartH} lines={lines} showBB={prefs.bb} live={live}
-                       tfSeconds={TF_SECONDS[prefs.tf]} onLineDrag={onLineDrag} type={prefs.type} showVolume={prefs.volume} grid={prefs.grid}
+          <CandleChart key={`${symbol}:${tf}`} candles={candles} ma={ma} height={chartH} lines={lines} showBB={prefs.bb} live={live}
+                       tfSeconds={tfSeconds(tf)} onLineDrag={onLineDrag} type={prefs.type} showVolume={prefs.volume} grid={prefs.grid}
                        hiLo={prefs.hiLo} rangeDays={range[3]} sync={sync}
                        drawMode={drawMode} drawings={drawings} onDraw={(d) => { saveDrawings([...drawings, d]); setDrawMode(null); }}
-                       fullscreen={full} onFullscreen={() => setFull(!full)} />
+                       fullscreen={full} onFullscreen={scalper ? undefined : () => setFull(!full)}
+                       crosshairAt={crosshairAt} onCrosshair={onCrosshair} topMargin={scalper ? 0.17 : 0.1} />
         )}
       </div>
 
@@ -152,25 +202,58 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
         </div>
       )}
 
-      <div className="grid grid-cols-5 gap-2 lg:gap-2.5 px-4 lg:px-0 pt-4 pb-3">
+      {!scalper && <div className="grid grid-cols-5 gap-2 lg:gap-2.5 px-4 lg:px-0 pt-4 pb-3">
         <Tool top={range[1]} label="Range" onClick={() => setSheet("range")} />
         <Tool top={interval[1]} label="Interval" onClick={() => setSheet("interval")} />
         <Tool top={<span className="font-serif italic text-[15px] lg:text-[16px]">fx</span>} label="Indicators" onClick={() => setSheet("indicators")} />
         <Tool top={<Pencil size={16} strokeWidth={1.7} />} label="Drawing" on={!!drawMode} onClick={() => setSheet("drawing")} />
         <Tool top={<Settings size={17} strokeWidth={1.7} />} label="Settings" onClick={() => setSheet("settings")} />
-      </div>
+      </div>}
 
       {has && prefs.rsi && (
         <div className="border-t border-line">
-          <RsiPane key={`${symbol}:${prefs.tf}`} candles={candles} live={live} tfSeconds={TF_SECONDS[prefs.tf]} sync={sync} height={rsiH} />
+          <RsiPane key={`${symbol}:${tf}`} candles={candles} live={live} tfSeconds={tfSeconds(tf)} sync={sync} height={scalper ? 96 : rsiH} />
         </div>
       )}
 
+      {scalper && (
+        <Sheet open={menuOpen} onClose={() => { setAdding(false); onMenuClose?.(); }} label="Chart interval">
+          <div className="pb-[calc(16px+env(safe-area-inset-bottom))]">
+            <div className="grid grid-cols-4 gap-2.5 px-4 pt-3 pb-4 border-b border-line">
+              {([["range", <ArrowLeftRight size={18} strokeWidth={1.8} />, "Range"], ["indicators", <span className="font-serif italic text-[16px]">fx</span>, "Indicator"],
+                 ["drawing", <Pencil size={17} strokeWidth={1.7} />, "Drawing"], ["settings", <Settings size={18} strokeWidth={1.7} />, "Settings"]] as const).map(([k, icon, label]) => (
+                <button key={k} onClick={() => { onMenuClose?.(); setSheet(k); }}
+                        className="h-[44px] rounded-[12px] bg-[#efefef] flex flex-col items-center justify-center gap-0.5 text-[13px] press active:brightness-95">
+                  <span className="h-[18px] flex items-center">{icon}</span>{label}
+                </button>
+              ))}
+            </div>
+            <div className="px-4">
+              <div className="flex items-center justify-between pt-6 pb-4">
+                <span className="text-[17px]">Minute</span>
+                <button onClick={() => setAdding(!adding)} className="flex items-center gap-2 text-[16px]"><Plus size={20} strokeWidth={1.6} /> Add interval</button>
+              </div>
+              {adding && (
+                <div className="flex items-center gap-2 pb-4 animate-fade">
+                  <input autoFocus className="input !py-2.5" type="number" inputMode="numeric" min={1} max={375} placeholder="Minutes (1 - 375)"
+                         value={newMin} onChange={(e) => setNewMin(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addCustom()} />
+                  <button className="btn h-[44px] px-5 bg-ink text-white" onClick={addCustom}>Add</button>
+                </div>
+              )}
+              <IntervalGrid items={[...SCALPER_MINUTES, ...custom].map((t) => [t, t])} value={tf} onPick={(t) => { setTf(t); onMenuClose?.(); }} />
+              <div className="text-[17px] pt-6 pb-4">Hour</div>
+              <IntervalGrid items={SCALPER_HOURS.map((t) => [t, t])} value={tf} onPick={(t) => { setTf(t); onMenuClose?.(); }} />
+              <div className="text-[17px] pt-6 pb-4">Day</div>
+              <IntervalGrid items={SCALPER_DAYS} value={tf} onPick={(t) => { setTf(t); onMenuClose?.(); }} />
+            </div>
+          </div>
+        </Sheet>
+      )}
       <Sheet open={sheet === "range"} onClose={() => setSheet(null)} label="Range">
         <div className="px-5 lg:px-6 pb-[calc(16px+env(safe-area-inset-bottom))]">
           <SheetTitle>Range</SheetTitle>
           {RANGES.map(([k, , label, , tf]) => (
-            <PickRow key={k} label={label} on={prefs.range === k} onClick={() => { set({ range: k, tf }); setSheet(null); }} />
+            <PickRow key={k} label={label} on={prefs.range === k} onClick={() => { set({ range: k }); setTf(tf); setSheet(null); }} />
           ))}
         </div>
       </Sheet>
@@ -178,7 +261,7 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
         <div className="px-5 lg:px-6 pb-[calc(16px+env(safe-area-inset-bottom))]">
           <SheetTitle>Interval</SheetTitle>
           {INTERVALS.map(([k, , label]) => (
-            <PickRow key={k} label={label} on={prefs.tf === k} onClick={() => { set({ tf: k }); setSheet(null); }} />
+            <PickRow key={k} label={label} on={tf === k} onClick={() => { setTf(k); setSheet(null); }} />
           ))}
         </div>
       </Sheet>

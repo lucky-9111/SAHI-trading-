@@ -142,3 +142,47 @@ def test_candles_endpoint_503_when_unconfigured(client, auth, monkeypatch):
     assert client.get("/api/market/candles", params={"symbol": "TCS", "timeframe": "9x"}, headers=auth).status_code == 422
     assert client.get("/api/market/status", headers=auth).json()["state"] == "DISCONNECTED"
     assert angel.provider is not None
+
+
+def test_failed_candle_call_serves_last_good_chart(monkeypatch):
+    p, fake = _scripted(monkeypatch, [{"status": True, "data": DAILY}, TimeoutError("read timed out")])
+    first = p.get_candles("NSE", "2885", "FIVE_MINUTE", datetime(2026, 1, 1), datetime(2026, 1, 2, 10, 0))
+    p._candle_cache.clear()                                     # the fresh cache has run out
+    again = p.get_candles("NSE", "2885", "FIVE_MINUTE", datetime(2026, 1, 1), datetime(2026, 1, 2, 10, 5))
+    assert again == first and fake.calls == 2                   # the dropped call did not become an error
+
+
+def test_slow_call_does_not_block_other_calls(monkeypatch):
+    """A hanging candle request must not hold the provider lock: a quote started meanwhile finishes first."""
+    import threading
+    import time as _t
+    p, fake = _scripted(monkeypatch, [])
+    p._ensure = lambda: setattr(p, "_client", fake)
+    started, done = threading.Event(), []
+
+    def slow(c):
+        started.set(); _t.sleep(0.6); done.append("slow"); return {"status": True, "data": []}
+
+    t = threading.Thread(target=lambda: p._request_once(slow, "candles"))
+    t.start(); started.wait(1)
+    p._request_once(lambda c: (done.append("quick"), {"status": True})[1], "quote")
+    t.join()
+    assert done == ["quick", "slow"]
+
+
+def test_timeframes_listed_and_custom():
+    from app.market_data.provider import timeframe_spec
+    assert timeframe_spec("10m")[0] == "TEN_MINUTE" and timeframe_spec("10m")[3] is None
+    assert timeframe_spec("75m") == ("FIFTEEN_MINUTE", 200, 60, "75min")
+    assert timeframe_spec("7m")[0] == "ONE_MINUTE" and timeframe_spec("7m")[3] == "7min"      # custom from 1m
+    assert timeframe_spec("45m")[0] == "FIFTEEN_MINUTE" and timeframe_spec("45m")[3] == "45min"
+    assert timeframe_spec("120m")[0] == "ONE_HOUR"
+    assert timeframe_spec("0m") is None and timeframe_spec("400m") is None and timeframe_spec("abc") is None
+
+
+def test_75_minute_candles_start_at_the_open():
+    rows = [[f"2026-12-03T{h:02d}:{m:02d}:00+05:30", 100, 101, 99, 100, 10]
+            for h, m in [(9, 15), (9, 30), (9, 45), (10, 0), (10, 15), (10, 30), (10, 45)]]
+    c = rows_to_candles(rows, "75min")
+    assert len(c) == 2 and c[0].volume == 50                      # 09:15-10:29 then 10:30-
+    assert c[0].time % 86400 == 9 * 3600 + 15 * 60 and c[1].time % 86400 == 10 * 3600 + 30 * 60

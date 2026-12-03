@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import current_user
 from app.database.session import get_db
 from app.market_data import angel, sectors
-from app.market_data.provider import TIMEFRAMES, ProviderError, rows_to_candles, window_for
+from app.market_data.provider import ProviderError, rows_to_candles, timeframe_spec, window_for
 from app.models import User
 from app.models.market import Instrument
 from app.trading import pricing
@@ -299,15 +299,15 @@ def market_list(name: str, _: User = Depends(current_user), db: Session = Depend
 @router.get("/candles")
 def candles(symbol: str, timeframe: str = Query("15m"), exchange: str = "NSE",
             _: User = Depends(current_user), db: Session = Depends(get_db)):
-    if timeframe not in TIMEFRAMES:
-        raise HTTPException(422, f"timeframe must be one of {', '.join(TIMEFRAMES)}")
+    if timeframe_spec(timeframe) is None:
+        raise HTTPException(422, "timeframe must be a listed interval (1m, 5m, 1h, 1d...) or N minutes like 7m (up to 375m)")
     if symbol.upper() in INDEX_BY_KEY:
         _name, ex, token = INDEX_BY_KEY[symbol.upper()]
         label = symbol.upper()
     else:
         inst = db.scalar(select(Instrument).where(
             Instrument.exchange == exchange.upper(), Instrument.symbol == symbol.upper(),
-            Instrument.instrument_type.in_(["EQ", "FUT"])))
+            Instrument.instrument_type.in_(["EQ", "FUT", "OPT"])))
         if not inst:
             raise HTTPException(404, "Unknown instrument")
         ex, token, label = inst.exchange, inst.token, inst.symbol
@@ -317,6 +317,6 @@ def candles(symbol: str, timeframe: str = Query("15m"), exchange: str = "NSE",
         rows = angel.provider.get_candles(ex, token, interval, start, end)
     except ProviderError as e:
         raise HTTPException(e.code, str(e))
-    data = rows_to_candles(rows, rule)
+    data = rows_to_candles(rows, rule, "9h" if ex == "MCX" else "9h15min")
     return {"symbol": label, "exchange": ex, "token": token, "timeframe": timeframe, "source": "Angel One SmartAPI",
             "candles": [c.__dict__ for c in data], "status": angel.provider.status()}

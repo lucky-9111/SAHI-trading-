@@ -88,3 +88,4 @@ def test_dashboard_reads_from_db_and_empty_state(client, auth):
     d = client.get(f"/api/accounts/{acc['id']}/dashboard", headers=auth).json()
     assert Decimal(str(d["capital"]["available_balance"])) == Decimal("1000000.00")
     assert d["has_trades"] is False and d["recent_trades"] == [] and d["stats"]["win_rate"] is None
+    assert Decimal(str(d["pnl"]["today"])) == 0
