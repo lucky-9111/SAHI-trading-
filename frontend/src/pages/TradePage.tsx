@@ -1,4 +1,4 @@
-import { Bookmark, BookmarkCheck, ChartLine, ChevronRight, Link2, Search } from "lucide-react";
+import { ChevronRight, EllipsisVertical, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { PriceLine } from "../charts/CandleChart";
@@ -9,7 +9,8 @@ import type { QuoteRow } from "../components/market";
 import OrderPanel from "../components/OrderPanel";
 import { openSearch } from "../components/search";
 import StrategyContext, { useSymbolContext } from "../components/StrategyContext";
-import { BackBar, Chip, EmptyState, Flash, Sheet } from "../components/ui";
+import { LiveSnapshot, MarketDepth, SimilarStocks, ToolTiles, useSnapshot, type Tile } from "../components/StockSections";
+import { BackBar, Chip, EmptyState, Flash, Sheet, Tabs } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
 import { ApiError, api } from "../services/api";
 import { changeText, inr, pnlClass, price } from "../utils/format";
@@ -59,9 +60,9 @@ function OptionChain({ chain, selected, onPick }: { chain: Chain; selected: stri
   );
 }
 
-/** Desktop: the chart fills the screen height (header, title row and card padding take ~290 px); phones keep 420 px. */
+/** Desktop: the chart fills most of the screen height; phones use 300 px (the RSI pane and tools sit under it). */
 function useChartHeight(): number {
-  const calc = () => (typeof window !== "undefined" && window.innerWidth >= 1024 ? Math.max(440, Math.min(900, window.innerHeight - 290)) : 420);
+  const calc = () => (typeof window !== "undefined" && window.innerWidth >= 1024 ? Math.max(420, Math.min(760, window.innerHeight - 420)) : 300);
   const [h, setH] = useState(calc);
   useEffect(() => {
     const on = () => setH(calc());
@@ -99,6 +100,9 @@ export default function TradePage() {
   const [sheet, setSheet] = useState<"BUY" | "SELL" | null>(null);
   const [saved, setSaved] = useState(false);
   const [futuresOpen, setFuturesOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [tab, setTab] = useState<"chart" | "analytics" | "fundamentals">("chart");
+  useEffect(() => { setTab("chart"); setMenuOpen(false); setSaved(false); }, [symbol]);
   const ctx = useSymbolContext(symbol ?? "", exchange, ctxKey);
 
   useEffect(() => { if (symbol) pushRecent(symbol, exchange); }, [symbol, exchange]);
@@ -190,6 +194,10 @@ export default function TradePage() {
   const subView = (futureMode && !isCommodity) || seg === "options";
   const openFuture = (f: Future) => nav(`${stockUrl}&fut=${encodeURIComponent(f.symbol)}`, { replace: subView || !!futParam });
   const openOptions = () => { if (seg !== "options") nav(`${stockUrl}&view=options`, { replace: subView }); };
+  const snap = useSnapshot(
+    seg === "options" ? null : futureMode ? fut!.symbol : isStock ? symbol : isIndexU ? symbol : null,
+    futureMode ? fut!.exchange ?? "NFO" : isIndexU ? "NSE" : exchange,
+  );
   const futLabel = (f: Future) => futureName(isCommodity ? displayName(fno?.underlying ?? symbol ?? "") : fno?.underlying ?? symbol ?? "", f.expiry);
 
   const addToWatchlist = async () => {
@@ -227,10 +235,22 @@ export default function TradePage() {
                 onDone={() => setCtxKey((k) => k + 1)} />
   );
 
+  // depth and live snapshot: the stock, the future on screen, or the index (snapshot only); not on the option chain
+  const snapSym = seg === "options" ? null : futureMode ? fut!.symbol : isStock ? symbol : isIndexU ? symbol : null;
+  const comingSoon = (what: string) => flash(`${what} is coming soon`);
+  const tiles: Tile[] = [
+    ...(isStock ? [{ key: "stockScalper", label: <>Stock<br />Scalper</>, onClick: () => comingSoon("Stock Scalper") }] : []),
+    ...(fno && fno.futures.length ? [{ key: "futures", label: "Futures", onClick: () => setFuturesOpen(true) }] : []),
+    ...(fno && fno.option_expiries.length ? [
+      { key: "optionChain", label: <>Option<br />Chain</>, onClick: () => { openOptions(); window.scrollTo({ top: 0, behavior: "smooth" }); } },
+      { key: "optionsScalper", label: <>Options<br />Scalper</>, onClick: () => comingSoon("Options Scalper") },
+    ] : []),
+  ];
+
   const title = (
     <div className="min-w-0">
       <button onClick={() => openSearch()} className="text-[15.5px] lg:text-[26px] leading-tight lg:leading-normal underline underline-offset-4 decoration-1 truncate max-w-full text-left">
-        {futureMode && fno ? futLabel(fut!) : displayName(symbol)}
+        {futureMode && fno ? futLabel(fut!) : liveQuote?.name ?? displayName(symbol)}
       </button>
       <div className="flex items-baseline gap-1.5 lg:gap-2 text-[17px] lg:text-[19px] whitespace-nowrap">
         <span className="font-medium"><Flash value={headPrice}>{headPrice != null ? price(headPrice) : "—"}</Flash></span>
@@ -245,31 +265,55 @@ export default function TradePage() {
   return (
     <div className="pb-[calc(84px+env(safe-area-inset-bottom))] lg:pb-0">
       {/* phone header */}
-      <div className="lg:hidden">
+      <div className="lg:hidden sticky top-0 z-30 bg-white">
         <BackBar title={title} right={<>
-          <button aria-label="Search" className="h-10 w-10 grid place-items-center" onClick={() => openSearch()}><Search size={22} strokeWidth={1.7} /></button>
-          {isStock && <button aria-label="Add to watchlist" className="h-10 w-10 grid place-items-center" onClick={addToWatchlist}>{saved ? <BookmarkCheck size={22} /> : <Bookmark size={22} strokeWidth={1.7} />}</button>}
+          <button aria-label="Search" className="h-10 w-10 grid place-items-center" onClick={() => openSearch()}><Search size={23} strokeWidth={1.8} /></button>
+          <button aria-label="More" className="h-10 w-9 grid place-items-center" onClick={() => setMenuOpen(!menuOpen)}><EllipsisVertical size={23} strokeWidth={2} /></button>
         </>} />
+        {menuOpen && (
+          <>
+            <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
+            <div className="fixed right-3 top-14 z-50 w-56 rounded-2xl bg-white shadow-float border border-line py-1.5 animate-fade">
+              {isStock && <button className="w-full text-left px-4 py-3 text-[15.5px] active:bg-soft disabled:text-muted" disabled={saved}
+                                  onClick={() => { setMenuOpen(false); addToWatchlist(); }}>{saved ? "Added to watchlist" : "Add to watchlist"}</button>}
+              <button className="w-full text-left px-4 py-3 text-[15.5px] active:bg-soft" onClick={() => { setMenuOpen(false); nav("/positions"); }}>My positions</button>
+              <button className="w-full text-left px-4 py-3 text-[15.5px] active:bg-soft" onClick={() => { setMenuOpen(false); nav("/order-book"); }}>Order book</button>
+            </div>
+          </>
+        )}
       </div>
       {/* desktop header */}
       <div className="hidden lg:flex items-end justify-between gap-4 mb-2">
         {title}
-        {isStock && <button className="btn-ghost" onClick={addToWatchlist}>{saved ? <BookmarkCheck size={17} /> : <Bookmark size={17} />} Watchlist</button>}
+        {isStock && <button className="btn-ghost" disabled={saved} onClick={addToWatchlist}>{saved ? "Added to watchlist" : "Add to watchlist"}</button>}
       </div>
-      {note && <div role="status" className={`mx-4 lg:mx-0 mb-2 rounded-2xl px-4 py-2.5 text-[14px] lg:text-[15px] animate-fade ${noteBad ? "bg-sellbg text-sell" : "bg-buybg/70 text-buy"}`}>{note}</div>}
+      {/* Chart · Options analytics · Fundamentals */}
+      <div className="sticky top-14 lg:static z-20 bg-white">
+        <Tabs size="lg" value={tab} onChange={setTab} className="lg:mb-1"
+              items={[
+                { value: "chart" as const, label: "Chart" },
+                ...(fno && fno.option_expiries.length ? [{ value: "analytics" as const, label: "Options analytics" }] : []),
+                ...(isStock ? [{ value: "fundamentals" as const, label: "Fundamentals" }] : []),
+              ]} />
+      </div>
+
+      {note && <div role="status" className={`mx-4 lg:mx-0 mt-2 rounded-2xl px-4 py-2.5 text-[14px] lg:text-[15px] animate-fade ${noteBad ? "bg-sellbg text-sell" : "bg-buybg/70 text-buy"}`}>{note}</div>}
 
       {fnoError && <div role="alert" className="mx-4 lg:mx-0 mt-2 text-[13px] lg:text-[14px] text-down">{fnoError}</div>}
 
       <div className="lg:grid lg:grid-cols-[1fr_360px] lg:gap-5 lg:items-start lg:mt-3">
-        <div className="min-w-0 space-y-5">
-          <div className="pt-3 lg:pt-0 lg:card lg:p-4">
-            {chartSymbol ? <ChartView key={chartSymbol + seg} symbol={chartSymbol} exchange={chartExchange} height={seg === "options" ? 300 : chartH} lines={lines} onLineDrag={onLineDrag} />
+        <div className="min-w-0">
+          {tab !== "chart" ? (
+            <EmptyState art={<ChartArt />} title={tab === "analytics" ? "Options analytics" : "Fundamentals"} text="Coming soon on this page." />
+          ) : (<>
+          <div className="pt-1 lg:pt-0 lg:card lg:p-4">
+            {chartSymbol ? <ChartView key={chartSymbol + seg} symbol={chartSymbol} exchange={chartExchange} height={chartH} lines={lines} onLineDrag={onLineDrag} />
               : !fnoError && <div className="skeleton mx-4 lg:mx-0" style={{ height: chartH }} />}
           </div>
 
           {/* future / option chain: the underlying stock or index, tap to go back to it */}
           {subView && (
-            <button onClick={() => nav(stockUrl)} className="w-full flex items-center gap-3 px-4 lg:px-0 py-4 border-y border-line text-left active:bg-soft">
+            <button onClick={() => nav(stockUrl)} className="w-full flex items-center gap-3 px-4 lg:px-0 py-4 mb-4 border-y border-line text-left active:bg-soft">
               <span className="text-[16px] lg:text-[18px] font-medium flex-1 truncate">{isIndexU ? displayName(symbol) : symbol}</span>
               <span className="text-[16px] lg:text-[17px] tabular-nums">{isStock ? (liveQuote?.ltp != null ? price(liveQuote.ltp) : "—") : fno?.spot != null ? price(fno.spot) : "—"}</span>
               {isStock && liveQuote && <span className={`text-[15px] lg:text-[16px] tabular-nums ${pnlClass(liveQuote.change ?? 0)}`}>{changeText(liveQuote.change, liveQuote.pct)}</span>}
@@ -277,26 +321,13 @@ export default function TradePage() {
             </button>
           )}
 
-          {/* tools under the chart: every instrument with futures / options */}
-          {fno && (fno.futures.length > 0 || fno.option_expiries.length > 0) && (
-            <div className="flex gap-3 overflow-x-auto no-scrollbar px-4 lg:px-0">
-              {fno.futures.length > 0 && (
-                <button onClick={() => setFuturesOpen(true)} className="shrink-0 w-[78px] lg:w-[96px] rounded-[14px] lg:rounded-2xl bg-panel2 px-1.5 lg:px-2 py-2 lg:py-2.5 flex flex-col items-center gap-1 lg:gap-1.5 press active:brightness-95">
-                  <ChartLine size={24} strokeWidth={1.6} className="h-[21px] w-[21px] lg:h-6 lg:w-6" />
-                  <span className="text-[12px] lg:text-[13.5px] leading-tight">Futures</span>
-                </button>
-              )}
-              {fno.option_expiries.length > 0 && (
-                <button onClick={() => { openOptions(); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="shrink-0 w-[78px] lg:w-[96px] rounded-[14px] lg:rounded-2xl bg-panel2 px-1.5 lg:px-2 py-2 lg:py-2.5 flex flex-col items-center gap-1 lg:gap-1.5 press active:brightness-95">
-                  <span className="h-[21px] w-[21px] lg:h-6 lg:w-6 rounded-md bg-brand text-white grid place-items-center"><Link2 size={15} strokeWidth={2} /></span>
-                  <span className="text-[12px] lg:text-[13.5px] leading-tight">Option Chain</span>
-                </button>
-              )}
-            </div>
-          )}
+          {/* Stock Scalper · Futures · Option Chain · Options Scalper */}
+          <div className="border-t border-line lg:border-0 pt-4 lg:pt-5">
+            <ToolTiles tiles={tiles} />
+          </div>
 
           {seg === "options" && fno && (
-            <div className="px-4 lg:px-0">
+            <div className="px-4 lg:px-0 pb-4">
               <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-3">
                 {fno.option_expiries.slice(0, 8).map((e) => <Chip key={e} on={e === expiry} onClick={() => { setExpiry(e); setChain(null); setLeg(null); }}>{fmtDate(e)}</Chip>)}
               </div>
@@ -307,7 +338,21 @@ export default function TradePage() {
             </div>
           )}
 
-          <div className="px-4 lg:px-0"><StrategyContext ctx={ctx} /></div>
+          {snapSym && (
+            <div className="border-t-2 border-[#e8e8e8]">
+              {!snap?.is_index && !isIndexU && <MarketDepth snap={snap} />}
+              <div className={!isIndexU ? "border-t border-line mt-4" : ""}>
+                <LiveSnapshot snap={snap} ltp={headPrice != null ? Number(headPrice) : null} />
+              </div>
+            </div>
+          )}
+
+          {isStock && seg === "equity" && (
+            <div className="border-t border-line"><SimilarStocks symbol={symbol} /></div>
+          )}
+
+          <div className="px-4 lg:px-0 pt-2"><StrategyContext ctx={ctx} /></div>
+          </>)}
         </div>
 
         {/* desktop order panel */}
@@ -320,8 +365,8 @@ export default function TradePage() {
       <div className="lg:hidden fixed inset-x-0 bottom-0 z-30 bg-white border-t border-line px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] grid grid-cols-2 gap-3">
         {contract ? (
           <>
-            <button className="btn py-3 lg:py-4 text-[16px] lg:text-[18px] text-white bg-buy" onClick={() => setSheet("BUY")}>Buy</button>
-            <button className="btn py-3 lg:py-4 text-[16px] lg:text-[18px] text-white bg-sell" onClick={() => setSheet("SELL")}>Sell</button>
+            <button className="btn h-12 text-[16.5px] text-white bg-buy" onClick={() => setSheet("BUY")}>Buy</button>
+            <button className="btn h-12 text-[16.5px] text-white bg-sell" onClick={() => setSheet("SELL")}>Sell</button>
           </>
         ) : <div className="col-span-2 text-center text-[14px] lg:text-[15px] text-muted py-3">{seg === "options" ? "Pick a strike from the option chain" : "Choose a future or option below"}</div>}
       </div>

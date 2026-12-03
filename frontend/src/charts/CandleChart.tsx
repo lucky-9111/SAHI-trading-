@@ -1,9 +1,11 @@
 import {
   CandlestickSeries, ColorType, createChart, HistogramSeries, LineSeries,
-  type IChartApi, type IPriceLine, type ISeriesApi, type LogicalRange, type UTCTimestamp,
+  type IChartApi, type IPriceLine, type ISeriesApi, type LogicalRange, type Time, type UTCTimestamp,
 } from "lightweight-charts";
+import { Maximize, Minimize } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { bollinger, rsi } from "../utils/indicators";
+import { bollinger } from "../utils/indicators";
+import { AXIS_WIDTH, countdown, crosshairTime, firstIndexForDays, IST_SHIFT, nextBar, putBar, sameDay, tickMark, type ChartSync } from "./chartUtils";
 
 export interface Candle { time: number; open: number; high: number; low: number; close: number; volume: number }
 
@@ -23,42 +25,79 @@ export function sma(candles: Candle[], period: number): { time: UTCTimestamp; va
 export interface DragInfo { id: string; label: string; side: string; qty: number; entry: number }
 export interface PriceLine { price: number; color: string; title: string; dashed?: boolean; drag?: DragInfo }
 
-const IST_SHIFT = 19800; // candle times are IST wall-clock treated as UTC
+/** Lines the user drew on the chart (Drawing button). Times are bar times of this timeframe. */
+export type Drawing =
+  | { kind: "hline"; price: number }
+  | { kind: "trend"; a: { time: number; price: number }; b: { time: number; price: number } };
+export type DrawMode = "hline" | "trend" | null;
+
 const HIT_PX = 8;        // how close (in px) the pointer must be to grab a line
 const TICK = 0.05;       // NSE tick size
+const UP = "#0b9d6c", DOWN = "#d93636";
+const MAX_SEPARATORS = 12;
 
 const money = (n: number) =>
   `${n < 0 ? "-" : "+"}₹${new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(n))}`;
 const pnlAt = (d: DragInfo, price: number) => (d.side === "BUY" ? price - d.entry : d.entry - price) * d.qty;
 const dragTitle = (d: DragInfo, price: number) => `${d.label} ${price.toFixed(2)} · ${money(pnlAt(d, price))}`;
+const f2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export default function CandleChart({ candles, ma, height = 520, lines = [], showBB = false, showRSI = false, live = null, tfSeconds, onLineDrag }: {
-  candles: Candle[]; ma: { period: number; color: string }[]; height?: number; lines?: PriceLine[];
-  showBB?: boolean; showRSI?: boolean;
+export default function CandleChart({
+  candles, ma, height = 520, lines = [], showBB = false, live = null, tfSeconds, onLineDrag,
+  type = "candles", showVolume = true, grid = false, hiLo = true, rangeDays = null, sync,
+  drawMode = null, drawings = [], onDraw, fullscreen = false, onFullscreen,
+}: {
+  candles: Candle[]; ma: { period: number; color: string }[]; height?: number; lines?: PriceLine[]; showBB?: boolean;
   /** latest pushed price: moves the last candle (or opens the next one on an intraday timeframe) */
   live?: number | null; tfSeconds?: number;
   /** a draggable line was dropped at a new price; resolve false to snap it back */
   onLineDrag?: (id: string, price: number) => Promise<boolean>;
+  type?: "candles" | "line"; showVolume?: boolean; grid?: boolean;
+  /** "•221.18" at the highest and lowest bar on screen */
+  hiLo?: boolean;
+  /** show only the last N calendar days (Range); null = every loaded bar */
+  rangeDays?: number | null;
+  /** keeps the RSI pane under the chart scrolled together with it */
+  sync?: ChartSync;
+  drawMode?: DrawMode; drawings?: Drawing[]; onDraw?: (d: Drawing) => void;
+  fullscreen?: boolean; onFullscreen?: () => void;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
-  const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
-  const lastRef = useRef<Candle | null>(null);
+  const seriesRef = useRef<ISeriesApi<"Candlestick"> | ISeriesApi<"Line"> | null>(null);
+  const barsRef = useRef<Candle[]>([]);   // the loaded candles plus the live updates
   // The user's zoom/scroll survives rebuilds (indicator toggles). Only new candles (symbol/timeframe) re-fit the view.
   const viewRef = useRef<{ candles: Candle[]; range: LogicalRange | null } | null>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
   const linesRef = useRef(lines);
   linesRef.current = lines;
-  // Parents often pass a new array with the same levels (e.g. positions polled every 10 s): compare by value.
   const linesKey = JSON.stringify(lines);
+  const tfRef = useRef(tfSeconds);
+  tfRef.current = tfSeconds;
+  const hiLoRef = useRef(hiLo);
+  hiLoRef.current = hiLo;
+  const drawingsRef = useRef(drawings);
+  drawingsRef.current = drawings;
+  const drawModeRef = useRef(drawMode);
+  drawModeRef.current = drawMode;
+  const onDrawRef = useRef(onDraw);
+  onDrawRef.current = onDraw;
+  const pendingRef = useRef<{ time: number; price: number } | null>(null);   // first point of a trend line
+  if (drawMode !== "trend") pendingRef.current = null;
 
-  // Line labels sit at the LEFT edge (HTML overlay), so they never cover today's candles next to the price axis.
+  // overlay elements, moved every frame (no React re-render)
   const labelBoxRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<HTMLDivElement[]>([]);
+  const hiRef = useRef<HTMLDivElement>(null);
+  const loRef = useRef<HTMLDivElement>(null);
+  const sepBoxRef = useRef<HTMLDivElement>(null);
+  const lastRef = useRef<HTMLDivElement>(null);
+  const lastLineRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
 
-  const applyLines = (series: ISeriesApi<"Candlestick">, list: PriceLine[]) => {
+  const applyLines = (series: ISeriesApi<"Candlestick"> | ISeriesApi<"Line">, list: PriceLine[]) => {
     priceLinesRef.current.forEach((pl) => series.removePriceLine(pl));
-    // Your own entry / stop-loss / target levels (with the strategy name on the entry line); the axis keeps only the price
+    // Your own entry / stop-loss / target levels; the axis keeps only the price, the label sits at the left edge
     priceLinesRef.current = list.map((l) => series.createPriceLine({
       price: l.price, color: l.color, lineWidth: l.drag ? 2 : 1, lineStyle: l.dashed ? 2 : 0, axisLabelVisible: true, title: "",
     }));
@@ -75,27 +114,134 @@ export default function CandleChart({ candles, ma, height = 520, lines = [], sho
     });
   };
 
-  // keep the labels on their lines through zoom, scroll, autoscale and drags
+  // every frame: keep the overlays on their bars / prices through zoom, scroll, autoscale, drags and live ticks
   useEffect(() => {
     let raf = 0;
-    const tick = () => {
-      const s = seriesRef.current, h = el.current?.clientHeight ?? 0;
+    const seps: HTMLDivElement[] = [];
+    const frame = () => {
+      raf = requestAnimationFrame(frame);
+      const chart = chartRef.current, s = seriesRef.current, bars = barsRef.current, h = el.current?.clientHeight ?? 0;
+      if (!chart || !s || !bars.length) return;
+      const ts = chart.timeScale();
+      const plotW = ts.width(), plotH = h - ts.height();
+
+      // position labels at the left edge
       labelsRef.current.forEach((d, i) => {
         const pl = priceLinesRef.current[i];
-        const y = s && pl ? s.priceToCoordinate(pl.options().price) : null;
-        const show = y != null && y > 8 && y < h - 30;
+        const y = pl ? s.priceToCoordinate(pl.options().price) : null;
+        const show = y != null && y > 8 && y < plotH - 8;
         d.style.display = show ? "block" : "none";
         if (show) d.style.top = `${y}px`;
       });
-      raf = requestAnimationFrame(tick);
+
+      const r = ts.getVisibleLogicalRange();
+      const from = r ? Math.max(0, Math.ceil(r.from)) : 0, to = r ? Math.min(bars.length - 1, Math.floor(r.to)) : bars.length - 1;
+
+      // highest high / lowest low on screen
+      const hi = hiRef.current, lo = loRef.current;
+      if (hi && lo) {
+        let hiI = -1, loI = -1;
+        if (hiLoRef.current) for (let i = from; i <= to; i++) {
+          if (hiI < 0 || bars[i].high > bars[hiI].high) hiI = i;
+          if (loI < 0 || bars[i].low < bars[loI].low) loI = i;
+        }
+        const place = (d: HTMLDivElement, i: number, value: number) => {
+          const x = i >= 0 ? ts.logicalToCoordinate(i as never) : null, y = i >= 0 ? s.priceToCoordinate(value) : null;
+          if (x == null || y == null || y < 0 || y > plotH) { d.style.display = "none"; return; }
+          const flip = x > plotW - 84;
+          d.style.display = "flex";
+          d.style.top = `${y}px`;
+          d.style.left = flip ? "" : `${x}px`;
+          d.style.right = flip ? `${el.current!.clientWidth - x}px` : "";
+          d.style.flexDirection = flip ? "row-reverse" : "row";
+          (d.lastChild as HTMLElement).textContent = f2(value);
+        };
+        place(hi, hiI, hiI >= 0 ? bars[hiI].high : 0);
+        place(lo, loI, loI >= 0 ? bars[loI].low : 0);
+      }
+
+      // dotted line where a new day starts (intraday timeframes)
+      const box = sepBoxRef.current;
+      if (box) {
+        let n = 0;
+        if (tfRef.current) {
+          const half = (ts.options().barSpacing ?? 6) / 2;
+          for (let i = Math.max(1, from); i <= to && n < MAX_SEPARATORS; i++) {
+            if (sameDay(bars[i].time, bars[i - 1].time)) continue;
+            const x = ts.logicalToCoordinate(i as never);
+            if (x == null) continue;
+            let d = seps[n];
+            if (!d) {
+              d = document.createElement("div");
+              d.style.cssText = "position:absolute;top:0;width:0;border-left:1.5px dotted #555;";
+              box.appendChild(d); seps.push(d);
+            }
+            d.style.left = `${x - half}px`; d.style.height = `${plotH}px`; d.style.display = "block";
+            n++;
+          }
+        }
+        for (let k = n; k < seps.length; k++) seps[k].style.display = "none";
+      }
+
+      // last price on the axis with the time left in the candle, and a short dashed line from the last bar
+      const lastBox = lastRef.current, lastLine = lastLineRef.current;
+      if (lastBox && lastLine) {
+        const b = bars[bars.length - 1], prev = bars[bars.length - 2];
+        const y = s.priceToCoordinate(b.close);
+        const color = (prev ? b.close >= prev.close : b.close >= b.open) ? UP : DOWN;
+        if (y == null || y < 0 || y > plotH) { lastBox.style.display = "none"; lastLine.style.display = "none"; }
+        else {
+          const tf = tfRef.current;
+          const left = tf ? b.time + tf - (Math.floor(Date.now() / 1000) + IST_SHIFT) : -1;
+          const timer = lastBox.lastChild as HTMLElement;
+          (lastBox.firstChild as HTMLElement).textContent = f2(b.close);
+          timer.textContent = left > 0 && left <= tf! ? countdown(left) : "";
+          timer.style.display = timer.textContent ? "block" : "none";
+          lastBox.style.display = "block"; lastBox.style.top = `${y}px`; lastBox.style.background = color;
+          const x = ts.logicalToCoordinate((bars.length - 1) as never);
+          if (x != null && x < plotW) {
+            lastLine.style.display = "block"; lastLine.style.top = `${y}px`;
+            lastLine.style.left = `${x + 6}px`; lastLine.style.width = `${Math.max(0, plotW - x - 6)}px`;
+            lastLine.style.borderColor = color;
+          } else lastLine.style.display = "none";
+        }
+      }
+
+      // the user's drawings
+      const svg = svgRef.current;
+      if (svg) {
+        const parts: string[] = [];
+        const xOf = (t: number) => ts.timeToCoordinate(t as UTCTimestamp);
+        drawingsRef.current.forEach((d) => {
+          if (d.kind === "hline") {
+            const y = s.priceToCoordinate(d.price);
+            if (y == null) return;
+            parts.push(`<line x1="0" x2="${plotW}" y1="${y}" y2="${y}" stroke="#2962ff" stroke-width="1.5"/>`
+              + `<text x="6" y="${y - 4}" font-size="11" fill="#2962ff">${f2(d.price)}</text>`);
+          } else {
+            const x1 = xOf(d.a.time), x2 = xOf(d.b.time), y1 = s.priceToCoordinate(d.a.price), y2 = s.priceToCoordinate(d.b.price);
+            if (x1 == null || x2 == null || y1 == null || y2 == null) return;
+            parts.push(`<line x1="${x1}" x2="${x2}" y1="${y1}" y2="${y2}" stroke="#2962ff" stroke-width="1.5"/>`
+              + `<circle cx="${x1}" cy="${y1}" r="3" fill="#2962ff"/><circle cx="${x2}" cy="${y2}" r="3" fill="#2962ff"/>`);
+          }
+        });
+        const p = pendingRef.current;
+        if (p) {
+          const x = xOf(p.time), y = s.priceToCoordinate(p.price);
+          if (x != null && y != null) parts.push(`<circle cx="${x}" cy="${y}" r="4" fill="#2962ff"/>`);
+        }
+        const html = parts.join("");
+        if (svg.innerHTML !== html) svg.innerHTML = html;
+        svg.setAttribute("width", String(plotW)); svg.setAttribute("height", String(Math.max(0, plotH)));
+      }
     };
-    raf = requestAnimationFrame(tick);
+    raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
   }, []);
+
   const draggingRef = useRef(false);
   const [ohlc, setOhlc] = useState<{ bar: Candle; prevClose: number | null } | null>(null);
   const hoverRef = useRef(false);
-  const showRef = useRef<((bar: Candle | null) => void) | null>(null);
   const onDragRef = useRef(onLineDrag);
   onDragRef.current = onLineDrag;
 
@@ -122,6 +268,7 @@ export default function CandleChart({ candles, ma, height = 520, lines = [], sho
     const block = (e: Event) => { if (drag) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); } };
 
     const down = (e: PointerEvent) => {
+      if (drawModeRef.current) return;
       const i = hit(localY(e));
       if (i < 0) return;
       const l = linesRef.current[i];
@@ -132,7 +279,7 @@ export default function CandleChart({ candles, ma, height = 520, lines = [], sho
     };
     const move = (e: PointerEvent) => {
       const s = seriesRef.current;
-      if (!drag) { box.style.cursor = hit(localY(e)) >= 0 ? "ns-resize" : ""; return; }
+      if (!drag) { box.style.cursor = drawModeRef.current ? "crosshair" : hit(localY(e)) >= 0 ? "ns-resize" : ""; return; }
       e.stopPropagation(); e.preventDefault();
       const raw = s?.coordinateToPrice(localY(e));
       if (raw == null || raw <= 0) return;
@@ -170,57 +317,77 @@ export default function CandleChart({ candles, ma, height = 520, lines = [], sho
     };
   }, []);  // eslint-disable-line react-hooks/exhaustive-deps
 
+  const applyRange = (chart: IChartApi, days: number | null) => {
+    const bars = barsRef.current;
+    if (!days || !bars.length) { chart.timeScale().fitContent(); return; }
+    const i = firstIndexForDays(bars, days);
+    chart.timeScale().setVisibleLogicalRange({ from: i - 0.5, to: bars.length - 1 + 4 });
+  };
+
   useEffect(() => {
     if (!el.current) return;
+    const intraday = !!tfSeconds;
     const chart = createChart(el.current, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "#ffffff" }, textColor: "#6b7280" },
-      grid: { vertLines: { color: "#f1f3f5" }, horzLines: { color: "#f1f3f5" } },
-      rightPriceScale: { borderColor: "#e6e8eb" },
-      timeScale: { borderColor: "#e6e8eb", timeVisible: true, secondsVisible: false },
+      layout: { background: { type: ColorType.Solid, color: "#ffffff" }, textColor: "#333333", fontSize: 11.5,
+                fontFamily: "Figtree, Inter, system-ui, sans-serif", attributionLogo: false },
+      grid: { vertLines: { color: "#f1f3f5", visible: grid }, horzLines: { color: "#f1f3f5", visible: grid } },
+      rightPriceScale: { borderColor: "#e6e8eb", minimumWidth: AXIS_WIDTH, scaleMargins: { top: 0.1, bottom: showVolume ? 0.16 : 0.06 } },
+      timeScale: { borderColor: "#e6e8eb", timeVisible: true, secondsVisible: false, tickMarkFormatter: tickMark, rightOffset: 4 },
+      localization: { timeFormatter: (t: Time) => crosshairTime(t, intraday) },
       crosshair: { mode: 0 },
     });
     chartRef.current = chart;
+    barsRef.current = candles.map((c) => ({ ...c }));
 
-    const series = chart.addSeries(CandlestickSeries, {
-      upColor: "#0b9d6c", downColor: "#d93636", borderUpColor: "#0b9d6c", borderDownColor: "#d93636",
-      wickUpColor: "#0b9d6c", wickDownColor: "#d93636",
-    });
-    series.setData(candles.map((c) => ({ ...c, time: c.time as UTCTimestamp })));
+    const series = type === "line"
+      ? chart.addSeries(LineSeries, { color: "#2962ff", lineWidth: 2, priceLineVisible: false, lastValueVisible: false })
+      : chart.addSeries(CandlestickSeries, {
+        upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN,
+        priceLineVisible: false, lastValueVisible: false,
+      });
+    if (type === "line") (series as ISeriesApi<"Line">).setData(candles.map((c) => ({ time: c.time as UTCTimestamp, value: c.close })));
+    else (series as ISeriesApi<"Candlestick">).setData(candles.map((c) => ({ ...c, time: c.time as UTCTimestamp })));
     seriesRef.current = series;
-    lastRef.current = candles.length ? { ...candles[candles.length - 1] } : null;
     priceLinesRef.current = [];
     applyLines(series, linesRef.current);
 
-    const vol = chart.addSeries(HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "vol" });
-    chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
-    vol.setData(candles.map((c) => ({
-      time: c.time as UTCTimestamp, value: c.volume, color: c.close >= c.open ? "#0b9d6c55" : "#d9363655",
-    })));
+    if (showVolume) {
+      const vol = chart.addSeries(HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "vol", lastValueVisible: false, priceLineVisible: false });
+      chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
+      vol.setData(candles.map((c) => ({ time: c.time as UTCTimestamp, value: c.volume, color: c.close >= c.open ? `${UP}40` : `${DOWN}40` })));
+    }
 
-    // OHLC row: the candle under the crosshair, otherwise the latest (live) candle
+    // OHLC row while the crosshair is on a bar
     const index = new Map(candles.map((c, i) => [c.time, i]));
-    const show = (bar: Candle | null) => {
-      if (!bar) { setOhlc(null); return; }
-      const i = index.get(bar.time);
-      const prevC = i != null ? candles[i - 1] : candles.at(-1);
-      setOhlc({ bar, prevClose: prevC && prevC.time !== bar.time ? prevC.close : null });
-    };
-    hoverRef.current = false;
-    show(lastRef.current);
-    showRef.current = show;
     chart.subscribeCrosshairMove((param) => {
       const t = param.time as number | undefined;
-      const i = t != null ? index.get(t) : undefined;
-      const last = lastRef.current;
-      if (t != null && last && t === last.time) { hoverRef.current = true; show(last); }
-      else if (i != null) { hoverRef.current = true; show(candles[i]); }
-      else { hoverRef.current = false; show(lastRef.current); }
+      const bars = barsRef.current;
+      const i = t != null ? index.get(t) ?? (bars.at(-1)?.time === t ? bars.length - 1 : undefined) : undefined;
+      if (i == null || !param.point) { hoverRef.current = false; setOhlc(null); return; }
+      hoverRef.current = true;
+      setOhlc({ bar: bars[i], prevClose: i > 0 ? bars[i - 1].close : null });
+    });
+
+    // Drawing: tap to place a horizontal line, or two taps for a trend line
+    chart.subscribeClick((param) => {
+      const mode = drawModeRef.current, s = seriesRef.current;
+      if (!mode || !s || !param.point) return;
+      const price = s.coordinateToPrice(param.point.y);
+      if (price == null) return;
+      const p = Number(price.toFixed(2));
+      if (mode === "hline") { onDrawRef.current?.({ kind: "hline", price: p }); return; }
+      const t = param.time as number | undefined;
+      if (t == null) return;
+      if (!pendingRef.current) { pendingRef.current = { time: t, price: p }; return; }
+      const a = pendingRef.current;
+      pendingRef.current = null;
+      onDrawRef.current?.({ kind: "trend", a, b: { time: t, price: p } });
     });
 
     // MA values on the price axis ("MA20 1926.30"), e.g. to place a stop loss under the 20 MA
     ma.forEach(({ period, color }) => {
-      chart.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: `MA${period}` })
+      chart.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: `MA${period}`, crosshairMarkerVisible: false })
         .setData(sma(candles, period));
     });
     if (showBB) {
@@ -228,67 +395,83 @@ export default function CandleChart({ candles, ma, height = 520, lines = [], sho
       (["upper", "mid", "lower"] as const).forEach((k) => {
         const data = candles.flatMap((c, i) => (bb[i] ? [{ time: c.time as UTCTimestamp, value: bb[i]![k] }] : []));
         chart.addSeries(LineSeries, { color: k === "mid" ? "#94a3b8" : "#06b6d4", lineWidth: 1, lineStyle: k === "mid" ? 2 : 0,
-          priceLineVisible: false, lastValueVisible: false }).setData(data);
+          priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }).setData(data);
       });
-    }
-    if (showRSI) {
-      const r = rsi(candles.map((c) => c.close));
-      const pane = chart.addSeries(LineSeries, { color: "#8b5cf6", lineWidth: 1, priceLineVisible: false, title: "RSI 14" }, 1);
-      pane.setData(candles.flatMap((c, i) => (r[i] != null ? [{ time: c.time as UTCTimestamp, value: r[i]! }] : [])));
-      // reference levels: 60 = bullish zone, 50 = midline, 40 = bearish zone
-      [{ price: 60, color: "#0b9d6c" }, { price: 50, color: "#94a3b8" }, { price: 40, color: "#d93636" }].forEach((l) =>
-        pane.createPriceLine({ price: l.price, color: l.color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "" }));
     }
     const prev = viewRef.current;
     if (prev && prev.candles === candles && prev.range) chart.timeScale().setVisibleLogicalRange(prev.range);
-    else chart.timeScale().fitContent();
+    else applyRange(chart, rangeDays);
+    const unSync = sync?.add(chart, true);
     return () => {
+      unSync?.();
       viewRef.current = { candles, range: chart.timeScale().getVisibleLogicalRange() };
       chart.remove(); chartRef.current = null; seriesRef.current = null; priceLinesRef.current = [];
     };
-  }, [candles, ma, showBB, showRSI]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [candles, ma, showBB, type, showVolume]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    chartRef.current?.applyOptions({ grid: { vertLines: { visible: grid }, horzLines: { visible: grid } } });
+  }, [grid]);
+
+  // a new Range zooms to it (not on the first build: that already did)
+  const firstRange = useRef(true);
+  useEffect(() => {
+    if (firstRange.current) { firstRange.current = false; return; }
+    if (chartRef.current) applyRange(chartRef.current, rangeDays);
+  }, [rangeDays]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // entry / SL / target lines change in place: no rebuild, zoom untouched
   useEffect(() => {
     if (seriesRef.current && !draggingRef.current) applyLines(seriesRef.current, linesRef.current);
   }, [linesKey]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  // live price: update the last candle in place; on intraday timeframes open the next candle when its time has come (keeps the broker's alignment)
+  // live price: update the last candle in place; on intraday timeframes open the next candle when its time has come
   useEffect(() => {
-    const s = seriesRef.current, last = lastRef.current;
-    if (!s || !last || live == null) return;
-    const nowIst = Math.floor(Date.now() / 1000) + IST_SHIFT;
-    let bar: Candle;
-    if (tfSeconds && nowIst >= last.time + tfSeconds) {
-      const k = Math.floor((nowIst - last.time) / tfSeconds);
-      bar = { time: last.time + k * tfSeconds, open: live, high: live, low: live, close: live, volume: 0 };
-    } else {
-      bar = { ...last, high: Math.max(last.high, live), low: Math.min(last.low, live), close: live };
-    }
-    lastRef.current = bar;
-    if (!hoverRef.current) showRef.current?.(bar);
-    s.update({ time: bar.time as UTCTimestamp, open: bar.open, high: bar.high, low: bar.low, close: bar.close });
-  }, [live, tfSeconds]);
+    const s = seriesRef.current, bars = barsRef.current;
+    if (!s || !bars.length || live == null) return;
+    const bar = nextBar(bars[bars.length - 1], live, tfSeconds);
+    putBar(bars, bar);
+    if (type === "line") (s as ISeriesApi<"Line">).update({ time: bar.time as UTCTimestamp, value: bar.close });
+    else (s as ISeriesApi<"Candlestick">).update({ time: bar.time as UTCTimestamp, open: bar.open, high: bar.high, low: bar.low, close: bar.close });
+    if (hoverRef.current && ohlc?.bar.time === bar.time) setOhlc((o) => (o ? { ...o, bar } : o));
+  }, [live, tfSeconds]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const b = ohlc?.bar;
   const up = b ? b.close >= b.open : true;
   const chg = b && ohlc?.prevClose ? b.close - ohlc.prevClose : null;
-  const f = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return (
-    <div className="w-full">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 lg:px-1 pb-1.5 text-[12px] lg:text-[13px] tabular-nums min-h-[20px]">
-        {b && <>
+    <div className="relative w-full" style={{ height }}>
+      <div ref={el} className="w-full h-full" />
+      <div ref={sepBoxRef} className="absolute inset-0 pointer-events-none overflow-hidden z-[2]" />
+      <svg ref={svgRef} className="absolute left-0 top-0 pointer-events-none z-[2]" />
+      <div ref={labelBoxRef} className="absolute inset-0 pointer-events-none overflow-hidden z-[3]" />
+      {/* highest / lowest bar on screen */}
+      {([hiRef, loRef] as const).map((r, k) => (
+        <div key={k} ref={r} className="absolute pointer-events-none z-[3] items-center -translate-y-1/2 text-[11.5px] text-[#222] tabular-nums whitespace-nowrap" style={{ display: "none" }}>
+          <span className="w-5 border-t border-[#555]" /><span className="h-[5px] w-[5px] rounded-full bg-[#222] mx-[3px]" /><span />
+        </div>
+      ))}
+      <div ref={lastLineRef} className="absolute pointer-events-none z-[2] border-t border-dashed" style={{ display: "none" }} />
+      <div ref={lastRef} className="absolute right-0 pointer-events-none z-[4] -translate-y-1/2 rounded-[4px] px-1.5 py-[2px] text-white text-[11.5px] leading-[14px] tabular-nums text-left"
+           style={{ display: "none", width: AXIS_WIDTH - 2 }}>
+        <div /><div />
+      </div>
+      {/* OHLC of the bar under the crosshair */}
+      {b && (
+        <div className="absolute left-2 top-1 z-[5] pointer-events-none flex flex-wrap items-center gap-x-2.5 rounded-md bg-white/85 px-1.5 py-0.5 text-[11.5px] lg:text-[12.5px] tabular-nums">
           {([["O", b.open], ["H", b.high], ["L", b.low], ["C", b.close]] as const).map(([k, v]) => (
-            <span key={k}><span className="text-muted">{k}</span> <span className={up ? "text-up" : "text-down"}>{f(v)}</span></span>
+            <span key={k}><span className="text-muted">{k}</span> <span className={up ? "text-up" : "text-down"}>{f2(v)}</span></span>
           ))}
-          {chg != null && <span className={chg >= 0 ? "text-up" : "text-down"}>{chg >= 0 ? "+" : ""}{f(chg)} ({chg >= 0 ? "+" : ""}{((chg / ohlc!.prevClose!) * 100).toFixed(2)}%)</span>}
+          {chg != null && <span className={chg >= 0 ? "text-up" : "text-down"}>{chg >= 0 ? "+" : ""}{f2(chg)} ({chg >= 0 ? "+" : ""}{((chg / ohlc!.prevClose!) * 100).toFixed(2)}%)</span>}
           {b.volume > 0 && <span><span className="text-muted">Vol</span> {b.volume.toLocaleString("en-IN")}</span>}
-        </>}
-      </div>
-      <div className="relative w-full" style={{ height }}>
-        <div ref={el} className="w-full h-full" />
-        <div ref={labelBoxRef} className="absolute inset-0 pointer-events-none overflow-hidden z-[3]" />
-      </div>
+        </div>
+      )}
+      {onFullscreen && (
+        <button aria-label={fullscreen ? "Exit full screen" : "Full screen"} onClick={onFullscreen}
+                className="absolute bottom-0 right-0 z-[5] grid place-items-center text-[#333] bg-white" style={{ width: AXIS_WIDTH, height: 27 }}>
+          {fullscreen ? <Minimize size={19} strokeWidth={1.8} /> : <Maximize size={19} strokeWidth={1.8} />}
+        </button>
+      )}
     </div>
   );
 }

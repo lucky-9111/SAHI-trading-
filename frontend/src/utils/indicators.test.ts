@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bollinger, rsi } from './indicators'
+import { bollinger, rsi, rsiDivergences } from './indicators'
 
 describe('Bollinger Bands (20, 2)', () => {
   it('is empty until 20 closes, then mean +/- 2 standard deviations', () => {
@@ -30,5 +30,24 @@ describe('RSI (14, Wilder)', () => {
     const r = rsi(c)
     expect(r[14]).toBeCloseTo(70.464, 2)
     expect(r[15]).toBeCloseTo(66.250, 2)
+  })
+})
+
+describe("rsiDivergences", () => {
+  it("finds a bullish divergence: lower price low, higher RSI low", () => {
+    const n = 40
+    const r: (number | null)[] = Array.from({ length: n }, () => 50)
+    const lows = Array.from({ length: n }, () => 100)
+    r[10] = 25; lows[10] = 90          // first pivot low
+    r[25] = 32; lows[25] = 85          // higher RSI low, lower price low
+    const d = rsiDivergences(lows, lows.map((x) => x + 5), r)
+    expect(d).toEqual([{ kind: "bull", from: 10, to: 25, fromValue: 25, toValue: 32 }])
+  })
+  it("ignores pivots that are not confirmed yet", () => {
+    const r: (number | null)[] = Array.from({ length: 30 }, () => 50)
+    const lows = Array.from({ length: 30 }, () => 100)
+    r[10] = 25; lows[10] = 90
+    r[27] = 32; lows[27] = 85          // only 2 bars after it
+    expect(rsiDivergences(lows, lows, r)).toEqual([])
   })
 })

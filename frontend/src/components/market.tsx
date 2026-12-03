@@ -7,6 +7,8 @@ import { Flash, PriceCell } from "./ui";
 export interface QuoteRow {
   symbol: string; exchange: string; instrument_id: number; token?: string; feed_exchange?: string;
   ltp: string | null; prev_close: string | null; change: string | null; pct: string | null; volume: number | null;
+  /** short company name ("Jio Fin Services") when the server knows it */
+  name?: string | null;
 }
 export interface IndexRow {
   key: string; name: string; exchange: string; token?: string; prev_close?: string | null; ltp: string; change: string; pct: string; trend: string;

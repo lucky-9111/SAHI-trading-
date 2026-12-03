@@ -1,3 +1,4 @@
+import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import current_user
 from app.database.session import get_db
-from app.market_data import angel
+from app.market_data import angel, sectors
 from app.market_data.provider import TIMEFRAMES, ProviderError, rows_to_candles, window_for
 from app.models import User
 from app.models.market import Instrument
@@ -116,8 +117,99 @@ def stock_rows_for(db: Session, symbol: str, exchange: str) -> dict:
         q = pricing.get_quotes([(inst.exchange, inst.token)]).get((inst.exchange, inst.token))
     except pricing.PriceUnavailable as e:
         raise HTTPException(503, f"Market data unavailable: {e}")
+    i = sectors.info(inst.symbol)
     return {"symbol": inst.symbol, "exchange": inst.exchange, "token": inst.token, "instrument_id": inst.id,
+            "name": i[0] if i else None,
             **(quote_dict(q) if q else {"ltp": None, "prev_close": None, "change": None, "pct": None, "volume": None})}
+
+
+# Index names on the trade page (NIFTY, BANKNIFTY...) -> the index key of the quote API
+TRADE_INDEX = {"NIFTY": "NIFTY50", "BANKNIFTY": "BANKNIFTY", "FINNIFTY": "FINNIFTY", "MIDCPNIFTY": "MIDCPNIFTY", "SENSEX": "SENSEX"}
+
+
+SNAPSHOT_TTL = 2.0
+SNAPSHOT_STALE_MAX = 30.0
+_snap_cache: dict[tuple[str, str], tuple[float, dict]] = {}
+
+
+def _full_row(ex: str, token: str) -> dict | None:
+    """The broker's FULL quote row, cached 2 s: every open stock page polls it, the broker allows ~10 quote calls a second."""
+    hit = _snap_cache.get((ex, token))
+    if hit and time.time() - hit[0] <= SNAPSHOT_TTL:
+        return hit[1]
+    try:
+        rows = angel.provider.get_market_data({ex: [token]})
+    except ProviderError:
+        if hit and time.time() - hit[0] <= SNAPSHOT_STALE_MAX:   # a busy broker: a few seconds old beats an error
+            return hit[1]
+        raise
+    row = next((r for r in rows if str(r.get("symbolToken")) == token), None)
+    if row:
+        _snap_cache[(ex, token)] = (time.time(), row)
+    return row
+
+
+def _num(v) -> float | None:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f > 0 else None
+
+
+def _depth_levels(rows) -> list[dict]:
+    out = []
+    for lv in (rows or [])[:5]:
+        p, q = _num(lv.get("price")), int(float(lv.get("quantity") or 0))
+        out.append({"price": p, "qty": q if p else 0, "orders": int(float(lv.get("orders") or 0)) if p else 0})
+    return out
+
+
+@router.get("/snapshot/{symbol}")
+def snapshot(symbol: str, exchange: str = "NSE", _: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Market depth (best 5 bids / offers with total buy / sell quantity) and the live snapshot (day and 52-week range, open,
+    previous close, volume, average price, circuit limits, open interest) of a stock, future, option or index.
+    Straight from the broker's FULL quote; a field the broker did not send is null."""
+    sym, ex = symbol.upper(), exchange.upper()
+    if sym in TRADE_INDEX or sym in INDEX_BY_KEY:
+        _name, ex, token = INDEX_BY_KEY[TRADE_INDEX.get(sym, sym)]
+        is_index = True
+    else:
+        inst = db.scalar(select(Instrument).where(Instrument.exchange == ex, Instrument.symbol == sym)
+                         .order_by(Instrument.instrument_type != "EQ"))
+        if not inst:
+            raise HTTPException(404, "Unknown instrument")
+        ex, token, is_index = inst.exchange, inst.token, False
+    try:
+        row = _full_row(ex, str(token))
+    except ProviderError as e:
+        raise HTTPException(503, f"Market data unavailable: {e}")
+    if not row:
+        raise HTTPException(503, "Market data unavailable: no quote returned")
+    d = row.get("depth") or {}
+    return {
+        "symbol": sym, "exchange": ex, "is_index": is_index,
+        "ltp": _num(row.get("ltp")), "open": _num(row.get("open")), "high": _num(row.get("high")), "low": _num(row.get("low")),
+        "prev_close": _num(row.get("close")), "week52_high": _num(row.get("52WeekHigh")), "week52_low": _num(row.get("52WeekLow")),
+        "volume": int(float(row.get("tradeVolume") or 0)), "avg_price": _num(row.get("avgPrice")),
+        "upper_circuit": _num(row.get("upperCircuit")), "lower_circuit": _num(row.get("lowerCircuit")),
+        "oi": int(float(row.get("opnInterest") or 0)),
+        "total_buy_qty": int(float(row.get("totBuyQuan") or 0)), "total_sell_qty": int(float(row.get("totSellQuan") or 0)),
+        "bids": [] if is_index else _depth_levels(d.get("buy")), "asks": [] if is_index else _depth_levels(d.get("sell")),
+        "as_of": datetime.now(pricing.IST).isoformat(),
+    }
+
+
+@router.get("/similar/{symbol}")
+def similar(symbol: str, _: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Other stocks of the same industry with live quotes ("Similar Stocks" on the stock page)."""
+    i = sectors.info(symbol)
+    if not i:
+        return {"symbol": symbol.upper(), "name": None, "full_name": None, "industry": None, "items": []}
+    rows = stock_rows(db, sectors.peers(symbol))
+    for r in rows:
+        r["name"] = sectors.info(r["symbol"])[0]
+    return {"symbol": symbol.upper(), "name": i[0], "full_name": i[1], "industry": i[2], "items": rows}
 
 
 def _nearest_futures(db: Session, underlyings: list[str], exchange: str) -> list[tuple[str, Instrument]]:

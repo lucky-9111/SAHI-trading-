@@ -32,3 +32,39 @@ export function rsi(closes: number[], n = 14): (number | null)[] {
   }
   return out
 }
+
+/** A regular RSI divergence between two pivots: bullish = price makes a lower low while RSI makes a higher low,
+ *  bearish = price makes a higher high while RSI makes a lower high. `from` / `to` are bar indexes, values are the RSI at them. */
+export interface Divergence { kind: "bull" | "bear"; from: number; to: number; fromValue: number; toValue: number }
+
+/** Same rules as TradingView's built-in "RSI Divergence Indicator": pivots need `left` bars on the left and `right` bars on the right,
+ *  and the previous pivot must be `minGap`..`maxGap` bars back. Only confirmed pivots (with `right` bars after them) count. */
+export function rsiDivergences(lows: number[], highs: number[], r: (number | null)[], left = 5, right = 5, minGap = 5, maxGap = 60): Divergence[] {
+  const isPivot = (i: number, low: boolean) => {
+    const v = r[i]
+    if (v == null || i - left < 0 || i + right >= r.length) return false
+    for (let k = i - left; k <= i + right; k++) {
+      if (k === i) continue
+      const w = r[k]
+      if (w == null) return false
+      if (low ? w < v : w > v) return false
+      if (k > i && w === v) return false          // the later of two equal values is the pivot
+    }
+    return true
+  }
+  const out: Divergence[] = []
+  let lastLow = -1, lastHigh = -1
+  for (let i = left; i < r.length - right; i++) {
+    if (isPivot(i, true)) {
+      if (lastLow >= 0 && i - lastLow >= minGap && i - lastLow <= maxGap && r[i]! > r[lastLow]! && lows[i] < lows[lastLow])
+        out.push({ kind: "bull", from: lastLow, to: i, fromValue: r[lastLow]!, toValue: r[i]! })
+      lastLow = i
+    }
+    if (isPivot(i, false)) {
+      if (lastHigh >= 0 && i - lastHigh >= minGap && i - lastHigh <= maxGap && r[i]! < r[lastHigh]! && highs[i] > highs[lastHigh])
+        out.push({ kind: "bear", from: lastHigh, to: i, fromValue: r[lastHigh]!, toValue: r[i]! })
+      lastHigh = i
+    }
+  }
+  return out
+}

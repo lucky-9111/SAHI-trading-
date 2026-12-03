@@ -103,3 +103,42 @@ def test_watchlist_without_prices_still_lists_stocks(client, auth, seeded, monke
     client.post(f"/api/watchlists/{wid}/items", json={"symbol": "TCS"}, headers=auth)
     w = client.get("/api/watchlists", headers=auth).json()[0]
     assert w["prices_available"] is False and w["items"][0]["ltp"] is None
+
+
+FULL_ROW = {"exchange": "NSE", "symbolToken": "2885", "ltp": 1396.2, "open": 1380, "high": 1401.5, "low": 1375.1, "close": 1373.9,
+            "netChange": 22.3, "percentChange": 1.62, "tradeVolume": 20028816, "avgPrice": 1390.12, "52WeekHigh": 1608.8,
+            "52WeekLow": 1114.85, "upperCircuit": 1511.25, "lowerCircuit": 1236.55, "opnInterest": 0,
+            "totBuyQuan": 950693, "totSellQuan": 2012596,
+            "depth": {"buy": [{"price": 1396.1, "quantity": 367, "orders": 4}, {"price": 0, "quantity": 0, "orders": 0}],
+                      "sell": [{"price": 1396.3, "quantity": 6, "orders": 1}]}}
+
+
+def test_snapshot_depth_and_ranges(client, auth, seeded, monkeypatch):
+    from app.api import market
+    market._snap_cache.clear()
+    calls = {"n": 0}
+
+    def fake(exchange_tokens):
+        calls["n"] += 1
+        return [FULL_ROW]
+
+    monkeypatch.setattr(angel.provider, "get_market_data", fake)
+    r = client.get("/api/market/snapshot/reliance", headers=auth)
+    assert r.status_code == 200
+    d = r.json()
+    assert d["week52_high"] == 1608.8 and d["low"] == 1375.1 and d["total_buy_qty"] == 950693
+    assert d["bids"][0] == {"price": 1396.1, "qty": 367, "orders": 4}
+    assert d["bids"][1] == {"price": None, "qty": 0, "orders": 0}   # an empty level stays empty
+    assert d["asks"][0]["qty"] == 6 and d["oi"] == 0 and not d["is_index"]
+    client.get("/api/market/snapshot/RELIANCE", headers=auth)
+    assert calls["n"] == 1                                          # cached
+    assert client.get("/api/market/snapshot/NOPE", headers=auth).status_code == 404
+
+
+def test_similar_stocks_same_industry(client, auth, feed, seeded):
+    d = client.get("/api/market/similar/TCS", headers=auth).json()
+    assert d["industry"] == "IT - Software" and d["full_name"] == "Tata Consultancy Services Ltd"
+    syms = [r["symbol"] for r in d["items"]]
+    assert "TCS" not in syms and syms[0] == "INFY"                  # only peers present in the instrument master
+    assert d["items"][0]["name"] == "Infosys"
+    assert client.get("/api/market/similar/UNKNOWNX", headers=auth).json()["items"] == []
