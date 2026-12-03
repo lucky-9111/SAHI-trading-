@@ -47,6 +47,21 @@ def _spot(db: Session, underlying: str) -> dict:
     return {"ltp": str(q.ltp) if q else None, **chart}
 
 
+def atm_reference(db: Session, underlying: str, expiry: date, spot: Decimal | None) -> Decimal | None:
+    """The price ATM is measured from: the future of that expiry (or the nearest one), like the broker does (JIOFIN spot 218.34,
+    future 219.94 -> ATM 220); the spot when no future has a price."""
+    futs = _contracts(db, underlying, "FUT")
+    fut = next((f for f in futs if f.expiry == expiry), futs[0] if futs else None)
+    if fut is not None:
+        try:
+            q = pricing.get_quotes([(fut.exchange, fut.token)]).get((fut.exchange, fut.token))
+        except pricing.PriceUnavailable:
+            q = None
+        if q is not None and q.ltp > 0:
+            return q.ltp
+    return spot
+
+
 def _contracts(db: Session, underlying: str, itype: str, exchange: str | None = None) -> list[Instrument]:
     today = date.today()
     q = select(Instrument).where(Instrument.underlying == underlying, Instrument.instrument_type == itype, Instrument.expiry >= today)
@@ -92,9 +107,9 @@ def chain(underlying: str, expiry: date = Query(...), _: User = Depends(current_
     strikes = sorted({c.strike for c in contracts})
     atm = None
     window = strikes
-    if spot["ltp"] is not None:
-        s = Decimal(spot["ltp"])
-        atm = min(strikes, key=lambda k: abs(k - s))
+    ref = atm_reference(db, u, expiry, Decimal(spot["ltp"]) if spot["ltp"] is not None else None)
+    if ref is not None:
+        atm = min(strikes, key=lambda k: abs(k - ref))
         i = strikes.index(atm)
         window = strikes[max(0, i - CHAIN_WINDOW): i + CHAIN_WINDOW + 1]
     else:

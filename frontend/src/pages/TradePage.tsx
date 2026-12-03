@@ -12,6 +12,7 @@ import StrategyContext, { useSymbolContext } from "../components/StrategyContext
 import { LiveSnapshot, MarketDepth, SimilarStocks, ToolTiles, useSnapshot, type Tile } from "../components/StockSections";
 import { BackBar, EmptyState, Flash, Sheet, Tabs } from "../components/ui";
 import OptionChainScreen from "../components/OptionChainScreen";
+import OptionsAnalyticsSheet from "../components/OptionsAnalyticsSheet";
 import { useAuth } from "../contexts/AuthContext";
 import { ApiError, api } from "../services/api";
 import { changeText, inr, pnlClass, price } from "../utils/format";
@@ -241,7 +242,6 @@ export default function TradePage() {
                              pct={isStock && liveQuote?.pct != null ? Number(liveQuote.pct) : null}
                              expiries={fno.option_expiries}
                              onChart={() => nav(stockUrl, { replace: true })} onSearch={() => openSearch()}
-                             onAnalytics={() => { nav(stockUrl, { replace: true }); setTab("analytics"); }}
                              onScalper={() => nav(`/scalper?symbol=${encodeURIComponent(fno.underlying)}`)}
                              onTrade={(l, side) => { setLeg(l); setDeskSide(side); if (window.innerWidth < 1024) setSheet(side); }} />
         </div>
@@ -294,8 +294,8 @@ export default function TradePage() {
 
       <div className="lg:grid lg:grid-cols-[1fr_360px] lg:gap-5 lg:items-start lg:mt-3">
         <div className="min-w-0">
-          {tab !== "chart" ? (
-            <EmptyState art={<ChartArt />} title={tab === "analytics" ? "Options analytics" : "Fundamentals"} text="Coming soon on this page." />
+          {tab === "fundamentals" ? (
+            <EmptyState art={<ChartArt />} title="Fundamentals" text="Coming soon on this page." />
           ) : (<>
           <div className="pt-1 lg:pt-0 lg:card lg:p-4">
             {chartSymbol ? <ChartView key={chartSymbol + seg} symbol={chartSymbol} exchange={chartExchange} height={chartH} lines={lines} onLineDrag={onLineDrag} />
@@ -355,6 +355,10 @@ export default function TradePage() {
                       onPick={(f) => { setFuturesOpen(false); window.scrollTo({ top: 0, behavior: "smooth" }); openFuture(f); }} />
       )}
       {orderSheet}
+      {/* the Options analytics tab opens the analytics sheet of the nearest expiry */}
+      {fno && fno.option_expiries.length > 0 && (
+        <OptionsAnalyticsSheet open={tab === "analytics"} onClose={() => setTab("chart")} underlying={fno.underlying} expiry={fno.option_expiries[0]} />
+      )}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { api } from "../services/api";
 import { pnlClass } from "../utils/format";
 import { useLiveRows } from "../utils/liveSocket";
 import { uuid } from "../utils/uuid";
+import OptionsAnalyticsSheet from "./OptionsAnalyticsSheet";
 import { Segmented, Sheet, Switch } from "./ui";
 
 export interface OptLeg {
@@ -50,12 +51,12 @@ function BasketSwitch({ on, onChange }: { on: boolean; onChange: (v: boolean) =>
   );
 }
 
-export default function OptionChainScreen({ underlying, title, spot, change, pct, venue, expiries, onChart, onSearch, onTrade, onAnalytics, onScalper }: {
+export default function OptionChainScreen({ underlying, title, spot, change, pct, venue, expiries, onChart, onSearch, onTrade, onScalper }: {
   underlying: string; title: string; spot: number | null; change: number | null; pct: number | null; venue: string;
   expiries: string[]; onChart: () => void; onSearch: () => void;
   /** open the order panel for this contract */
   onTrade: (leg: PickedLeg, side: "BUY" | "SELL") => void;
-  onAnalytics: () => void; onScalper: () => void;
+  onScalper: () => void;
 }) {
   const nav = useNavigate();
   const { accountId } = useAuth();
@@ -74,6 +75,7 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
   const [placing, setPlacing] = useState(false);
   const [results, setResults] = useState<{ label: string; ok: boolean; text: string }[] | null>(null);
   const [picked, setPicked] = useState<PickedLeg | null>(null);
+  const [analytics, setAnalytics] = useState(false);
 
   useEffect(() => { if (!expiries.includes(expiry)) setExpiry(expiries[0] ?? ""); }, [expiries, expiry]);
   useEffect(() => {
@@ -101,8 +103,11 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
     return i < 0 ? all : all.slice(Math.max(0, i - prefs.strikes), i + prefs.strikes + 1);
   }, [chain, prefs.strikes]);
   const maxOi = Math.max(1, ...rows.flatMap((r) => [r.ce?.oi ?? 0, r.pe?.oi ?? 0]));
-  const resistance = rows.reduce<Row | null>((b, r) => ((r.ce?.oi ?? 0) > (b?.ce?.oi ?? 0) ? r : b), null)?.strike;
-  const support = rows.reduce<Row | null>((b, r) => ((r.pe?.oi ?? 0) > (b?.pe?.oi ?? 0) ? r : b), null)?.strike;
+  // OI resistance / support: the biggest call / put OI within ATM +/- 2 strikes (same rule as Options analytics)
+  const ai = rows.findIndex((r) => r.strike === chain?.atm_strike);
+  const band = ai < 0 ? rows : rows.slice(Math.max(0, ai - 2), ai + 3);
+  const resistance = band.reduce<Row | null>((b, r) => ((r.ce?.oi ?? 0) > (b?.ce?.oi ?? 0) ? r : b), null)?.strike;
+  const support = band.reduce<Row | null>((b, r) => ((r.pe?.oi ?? 0) > (b?.pe?.oi ?? 0) ? r : b), null)?.strike;
   // the spot line goes after the last strike below the spot
   const spotAfter = spotNow != null ? rows.reduce((at, r, i) => (Number(r.strike) <= spotNow ? i : at), -1) : null;
 
@@ -227,7 +232,7 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
 
       {/* Options analytics · Options Scalper */}
       <div className="shrink-0 flex items-center justify-between gap-2 px-3 lg:px-0 pt-1 pb-2">
-        <button onClick={onAnalytics} className="shrink-0 whitespace-nowrap h-[33px] px-4 rounded-full bg-white flex items-center gap-2.5 text-[14.5px] lg:text-[16px] press lg:border lg:border-line">
+        <button onClick={() => setAnalytics(true)} className="shrink-0 whitespace-nowrap h-[33px] px-4 rounded-full bg-white flex items-center gap-2.5 text-[14.5px] lg:text-[16px] press lg:border lg:border-line">
           <span className="h-[9px] w-[9px] rounded-full bg-[#d93636]" /> Options analytics
         </button>
         <button onClick={onScalper} className="shrink-0 whitespace-nowrap h-[33px] px-3.5 rounded-full bg-white flex items-center gap-2 text-[14.5px] lg:text-[16px] press lg:border lg:border-line">
@@ -323,6 +328,8 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
           <button className="btn h-12 px-7 text-[16px] text-white bg-ink" onClick={() => { setResults(null); setReview(true); }}>Review</button>
         </div>
       )}
+
+      <OptionsAnalyticsSheet open={analytics} onClose={() => setAnalytics(false)} underlying={underlying} expiry={expiry} />
 
       {/* a contract tapped outside basket mode */}
       <Sheet open={!!picked} onClose={() => setPicked(null)} label="Option contract">

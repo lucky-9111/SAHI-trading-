@@ -36,6 +36,7 @@ MIN_CALL_GAP = 0.4  # seconds between ANY two Angel calls (quote / ltp endpoints
 HIST_CALL_GAP = 1.1
 SESSION_TTL = 6 * 3600
 CANDLE_TTL = 20.0         # seconds, intraday candles: the same chart opened twice (or by a re-render) must not cost two Angel calls
+OI_TTL = 120.0            # seconds, OI history (5-minute points)
 DAILY_CANDLE_TTL = 300.0  # seconds, ONE_DAY candles (D / W / M charts): the past does not change, today's bar moves with live ticks
 STALE_CANDLES_MAX = 6 * 3600  # while Angel is rate limiting, an older copy of the same chart beats "Chart unavailable"
 RATE_RETRY_WAITS = (1.5, 3.0)  # patient retries after a rate-limit refusal (outside the lock, so other calls keep flowing)
@@ -170,6 +171,22 @@ class AngelProvider:
             self._candle_last[(exchange, token, interval)] = (now, params["fromdate"], data)
             return data
 
+    def get_oi_history(self, exchange: str, token: str, interval: str, start: datetime, end: datetime) -> list[dict]:
+        """Open interest of a futures / options contract over time: [{"time": "2026-12-03T15:15:00+05:30", "oi": 7292050.0}, ...].
+        Cached like intraday candles (the same strikes are asked for by every analytics view)."""
+        params = {"exchange": exchange, "symboltoken": token, "interval": interval,
+                  "fromdate": start.strftime("%Y-%m-%d %H:%M"), "todate": end.strftime("%Y-%m-%d %H:%M")}
+        key = ("oi", exchange, token, interval, params["fromdate"][:10], params["todate"][:10])
+        hit = self._fresh_candles(key, OI_TTL)
+        if hit is not None:
+            return hit
+        res = self._request(lambda c: c.getOIData(params), "oi")
+        data = res.get("data") or []
+        if len(self._candle_cache) > 200:
+            self._candle_cache.clear()
+        self._candle_cache[key] = (time.time(), data)
+        return data
+
     def _fresh_candles(self, key: tuple, ttl: float) -> list | None:
         hit = self._candle_cache.get(key)
         return hit[1] if hit and time.time() - hit[0] <= ttl else None
@@ -228,11 +245,14 @@ class AngelProvider:
                 client = self._client
                 now = time.time()
                 wait = MIN_CALL_GAP - (now - self._last_call)
-                if name == "candles":
-                    wait = max(wait, HIST_CALL_GAP - (now - self._last_by.get(name, 0.0)))
+                hist = name in ("candles", "oi")   # the historical candle and OI endpoints share one strict budget
+                if hist:
+                    wait = max(wait, HIST_CALL_GAP - (now - self._last_by.get("hist", 0.0)))
                 if wait > 0:
                     time.sleep(wait)
                 self._last_call = self._last_by[name] = time.time()
+                if hist:
+                    self._last_by["hist"] = self._last_call
             try:
                 res = call(client)
             except Exception as e:
