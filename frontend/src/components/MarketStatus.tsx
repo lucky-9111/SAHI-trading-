@@ -39,14 +39,15 @@ const DOT: Record<MarketSession["state"], string> = {
 };
 
 /** "● Market open · Closes 15:30" (backend market status engine). */
-export function MarketPill({ exchange = "NSE", hint = true }: { exchange?: string; hint?: boolean }) {
+/** `hintClass` lets a crowded bar hide the "· Opens …" part on narrower screens (the tooltip still has it). */
+export function MarketPill({ exchange = "NSE", hint = true, hintClass = "" }: { exchange?: string; hint?: boolean; hintClass?: string }) {
   const m = useMarketStatus(exchange);
   if (!m) return null;
   const h = hint ? sessionHint(m) : "";
   return (
-    <span className="inline-flex items-center gap-2 text-[12px] lg:text-[13px] text-muted whitespace-nowrap" title={`${m.exchange}: ${m.label}`}>
+    <span className="inline-flex items-center gap-2 text-[12px] lg:text-[13px] text-muted whitespace-nowrap" title={`${m.exchange}: ${m.label}${h ? ` · ${h}` : ""}`}>
       <span className={`h-2 w-2 rounded-full ${DOT[m.state]}`} />
-      <span className="text-ink">{m.label.toUpperCase()}</span>{h && <span>· {h}</span>}
+      <span className="text-ink">{m.label.toUpperCase()}</span>{h && <span className={hintClass}>· {h}</span>}
     </span>
   );
 }

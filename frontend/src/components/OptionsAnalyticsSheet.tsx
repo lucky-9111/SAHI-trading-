@@ -339,7 +339,7 @@ export default function OptionsAnalyticsSheet({ open, onClose, underlying, expir
                 <div className="flex gap-2.5 overflow-x-auto no-scrollbar">
                   {CHANGE_CHIPS.map(([k, l]) => (
                     <button key={k} onClick={() => setWin(k)}
-                            className={`shrink-0 h-[32px] px-5 rounded-full flex items-center gap-2 text-[16px] ${win === k ? "border-[1.5px] border-ink" : "border border-line text-[#555]"}`}>
+                            className={`shrink-0 h-[32px] px-5 rounded-full flex items-center gap-2 text-[16px] ${win === k ? "border-[1.5px] border-ink" : "border border-line text-[#555] hover:border-[#cfcfcf]"}`}>
                       {l}{win === k && <Check size={16} strokeWidth={1.8} />}
                     </button>
                   ))}

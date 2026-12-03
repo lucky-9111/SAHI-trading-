@@ -65,7 +65,7 @@ export function ToolTiles({ tiles }: { tiles: Tile[] }) {
     <div className="grid grid-cols-4 gap-2.5 lg:gap-3 px-4 lg:px-0 pt-2 pb-6">
       {tiles.map((t) => (
         <button key={t.key} onClick={t.onClick}
-                className="min-w-0 h-[56px] lg:h-[68px] rounded-[14px] bg-[#efefef] flex flex-col items-center justify-center gap-[3px] px-1 press active:brightness-95">
+                className="min-w-0 h-[56px] lg:h-[68px] rounded-[14px] bg-[#efefef] flex flex-col items-center justify-center gap-[3px] px-1 press hover:bg-[#e8e8e8] active:brightness-95">
           {TILE_ICONS[t.key]}
           <span className="text-[12px] lg:text-[13.5px] leading-[13px] lg:leading-[15px] text-ink text-center">{t.label}</span>
         </button>
@@ -181,7 +181,7 @@ export function LiveSnapshot({ snap, ltp }: { snap: Snapshot | null; ltp: number
           ))}
         </div>
       )}
-      <button onClick={() => setMore(!more)} className="mt-6 w-full flex items-center justify-between border-t border-line py-5 text-[16px] lg:text-[17px] text-muted active:opacity-60">
+      <button onClick={() => setMore(!more)} className="mt-6 w-full flex items-center justify-between border-t border-line py-5 text-[16px] lg:text-[17px] text-muted transition-colors hover:text-ink active:opacity-60">
         {more ? "Show less" : "Show more"}
         <ChevronDown size={22} strokeWidth={1.6} className={`transition-transform duration-200 ${more ? "rotate-180" : ""}`} />
       </button>
@@ -213,7 +213,7 @@ export function SimilarStocks({ symbol }: { symbol: string }) {
         {rows.map((r) => (
           <Link key={r.symbol} to={`/trade?symbol=${encodeURIComponent(r.symbol)}&exchange=${r.exchange}`}
                 onClick={() => window.scrollTo({ top: 0 })}
-                className="shrink-0 min-w-[130px] lg:min-w-[150px] rounded-[18px] border border-line px-4 py-3.5 press active:bg-soft">
+                className="shrink-0 min-w-[130px] lg:min-w-[150px] rounded-[18px] border border-line px-4 py-3.5 press hover:border-[#cfcfcf] active:bg-soft">
             <div className="text-[15px] lg:text-[16px] text-ink whitespace-nowrap">{r.name}</div>
             <div className="mt-2.5 text-[16.5px] lg:text-[17.5px] tabular-nums">{r.ltp != null ? Number(r.ltp).toFixed(2) : "—"}</div>
             {r.change != null && r.pct != null && <div className={`text-[14px] lg:text-[15px] tabular-nums whitespace-nowrap ${pnlClass(r.change)}`}>{Number(r.change) > 0 ? "+" : ""}{Number(r.change).toFixed(2)} ({Math.abs(Number(r.pct)).toFixed(2)}%)</div>}

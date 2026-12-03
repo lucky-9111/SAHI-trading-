@@ -65,7 +65,7 @@ export function Table({ head, children, empty }: { head: ReactNode[]; children: 
     <div className="overflow-x-auto -mx-5">
       <table className="w-full text-[13.5px]">
         <thead><tr className="text-left text-muted">{head.map((h, i) => <th key={i} className="font-medium px-5 py-2 whitespace-nowrap">{h}</th>)}</tr></thead>
-        <tbody className="[&>tr]:border-t [&>tr]:border-line [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle">{children}</tbody>
+        <tbody className="[&>tr]:border-t [&>tr]:border-line [&>tr]:transition-colors [&>tr:hover]:bg-soft/60 [&_td]:px-5 [&_td]:py-2.5 [&_td]:align-middle">{children}</tbody>
       </table>
       {empty}
     </div>

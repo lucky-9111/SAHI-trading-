@@ -101,7 +101,7 @@ export function NotificationBell({ className = "icon-btn" }: { className?: strin
             {items.map((n) => {
               const I = ICON[n.level] ?? Info;
               return (
-                <button key={n.id} className="w-full flex items-start gap-3 py-3 text-left active:bg-soft" onClick={() => { setOpen(false); if (n.order_id) nav(`/order-book?order=${n.order_id}`); }}>
+                <button key={n.id} className="row-hl w-full flex items-start gap-3 py-3 text-left active:bg-soft" onClick={() => { setOpen(false); if (n.order_id) nav(`/order-book?order=${n.order_id}`); }}>
                   <I size={18} className={`mt-0.5 shrink-0 ${TONE[n.level] ?? ""}`} />
                   <div className="flex-1 min-w-0">
                     <div className="flex justify-between gap-2"><span className="text-[14.5px] font-medium">{n.title}</span>

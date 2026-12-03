@@ -77,32 +77,33 @@ function DesktopChrome() {
           })}
           <div className="h-px bg-line my-3 mx-3" />
           {(user?.role === "admin" || user?.role === "developer") && !user.read_only && (
-            <NavLink to="/admin" className="flex items-center gap-3 rounded-2xl px-3 py-2 text-[13px] lg:text-[14px] text-muted hover:bg-soft hover:text-ink"><Users size={19} strokeWidth={1.7} /><span className="flex-1">Admin console</span></NavLink>)}
+            <NavLink to="/admin" className="flex items-center gap-3 rounded-2xl px-3 py-2 text-[13px] lg:text-[14px] text-muted transition-colors hover:bg-soft hover:text-ink"><Users size={19} strokeWidth={1.7} /><span className="flex-1">Admin console</span></NavLink>)}
           {user?.role === "developer" && !user.read_only && (
-            <NavLink to="/dev" className="flex items-center gap-3 rounded-2xl px-3 py-2 text-[13px] lg:text-[14px] text-muted hover:bg-soft hover:text-ink"><Shield size={19} strokeWidth={1.7} /><span className="flex-1">Developer console</span></NavLink>)}
+            <NavLink to="/dev" className="flex items-center gap-3 rounded-2xl px-3 py-2 text-[13px] lg:text-[14px] text-muted transition-colors hover:bg-soft hover:text-ink"><Shield size={19} strokeWidth={1.7} /><span className="flex-1">Developer console</span></NavLink>)}
           {MORE.map(({ path, label, Icon, soon }) => (
             <NavLink key={path} to={path} className={({ isActive }) => `flex items-center gap-3 rounded-2xl px-3 py-2 text-[13px] lg:text-[14px] transition-colors ${isActive ? "bg-soft text-ink font-medium" : "text-muted hover:bg-soft hover:text-ink"}`}>
               <Icon size={19} strokeWidth={1.7} /><span className="flex-1">{label}</span>{soon && <span className="text-[10px] uppercase tracking-wide text-faint">Soon</span>}
             </NavLink>
           ))}
         </nav>
-        <button onClick={logout} className="m-3 flex items-center gap-3 rounded-2xl px-3 py-2.5 text-[13px] lg:text-[14px] text-sell hover:bg-sellbg/50"><LogOut size={19} />Logout</button>
+        <button onClick={logout} className="m-3 flex items-center gap-3 rounded-2xl px-3 py-2.5 text-[13px] lg:text-[14px] text-sell transition-colors hover:bg-sellbg/50"><LogOut size={19} />Logout</button>
       </aside>
 
       <header className="hidden lg:flex fixed top-0 right-0 left-[248px] h-[76px] z-20 bg-white/90 backdrop-blur border-b border-line items-center gap-3 px-8">
-        <button onClick={() => openSearch()} className="flex-1 max-w-[520px] h-12 flex items-center gap-3 rounded-full border border-line px-5 text-left text-[15px] lg:text-[16px] text-faint hover:border-[#cfcfcf] transition-colors">
-          <Search size={20} className="text-ink" />Search SAHI
+        <button onClick={() => openSearch()} className="flex-1 min-w-0 max-w-[520px] h-12 flex items-center gap-3 rounded-full border border-line px-5 text-left text-[15px] lg:text-[16px] text-faint hover:border-[#cfcfcf] transition-colors">
+          <Search size={20} className="text-ink shrink-0" /><span className="truncate">Search SAHI</span>
         </button>
-        <MarketPill />
+        {/* small laptops (under 1280 px): the "· Opens …" part steps aside so the bar never runs off the screen */}
+        <MarketPill hintClass="hidden xl:inline" />
         <FeedDot />
-        <div className="flex-1" />
+        <div className="flex-1 max-xl:flex-none" />
         <NotificationBell />
         {accounts.length > 1 && (
-          <select aria-label="Portfolio" className="h-11 rounded-full border border-line px-4 text-[13px] lg:text-[14px] bg-white" value={accountId ?? ""} onChange={(e) => setAccountId(Number(e.target.value))}>
+          <select aria-label="Portfolio" className="h-11 rounded-full border border-line px-4 text-[13px] lg:text-[14px] bg-white transition-colors hover:border-[#cfcfcf]" value={accountId ?? ""} onChange={(e) => setAccountId(Number(e.target.value))}>
             {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         )}
-        <Link to="/funds" title="Virtual funds" className="h-12 flex items-center gap-2 rounded-full border border-line px-5 text-[14px] lg:text-[15px] hover:bg-soft">
+        <Link to="/funds" title="Virtual funds" className="h-12 flex items-center gap-2 rounded-full border border-line px-5 text-[14px] lg:text-[15px] transition-colors hover:bg-soft">
           <IndianRupee size={17} /><span className="font-medium">{acc ? inr(acc.balance).replace("₹", "") : "0.00"}</span>
         </Link>
         <Link to="/profile" aria-label="Profile" title={user?.email} className="icon-btn"><User size={22} strokeWidth={1.6} /></Link>

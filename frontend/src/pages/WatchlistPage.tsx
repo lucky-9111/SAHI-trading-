@@ -22,7 +22,7 @@ function Rows({ items, layout, edit, onRemove }: { items: Item[]; layout: Layout
     return (
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 py-4">
         {live.map((i) => (
-          <div key={i.instrument_id} className="card relative px-4 py-4">
+          <div key={i.instrument_id} className="card relative px-4 py-4 transition-colors hover:border-[#cfcfcf]">
             <Link to={`/trade?symbol=${i.symbol}&exchange=${i.exchange}`} className="block active:opacity-60">
               <div className="text-[15px] lg:text-[16px] truncate pr-5">{displayName(i.symbol)}</div>
               <div className="text-[12px] lg:text-[13px] text-muted">{i.exchange}</div>
@@ -38,9 +38,9 @@ function Rows({ items, layout, edit, onRemove }: { items: Item[]; layout: Layout
   return (
     <div>
       {live.map((i) => (
-        <div key={i.instrument_id} className="row">
-          {edit && onRemove && <button aria-label={`Remove ${i.symbol}`} onClick={() => onRemove(i)} className="h-8 w-8 shrink-0 grid place-items-center rounded-full bg-sellbg text-sell animate-fade"><Trash2 size={15} /></button>}
-          <Link to={`/trade?symbol=${i.symbol}&exchange=${i.exchange}`} className="flex-1 min-w-0 active:opacity-60">
+        <div key={i.instrument_id} className="row row-hl">
+          {edit && onRemove && <button aria-label={`Remove ${i.symbol}`} onClick={() => onRemove(i)} className="relative z-[1] h-8 w-8 shrink-0 grid place-items-center rounded-full bg-sellbg text-sell animate-fade"><Trash2 size={15} /></button>}
+          <Link to={`/trade?symbol=${i.symbol}&exchange=${i.exchange}`} className="row-link flex-1 min-w-0 active:opacity-60">
             <div className="row-name">{displayName(i.symbol)}</div>
             <div className="row-sub">{i.exchange}</div>
           </Link>
@@ -84,8 +84,10 @@ export default function WatchlistPage() {
   useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
   useEffect(() => {
     const close = (e: MouseEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenu(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
   }, []);
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -126,9 +128,9 @@ export default function WatchlistPage() {
                         <button aria-label="List options" className="h-10 w-8 grid place-items-center" onClick={() => setMenu(!menu)}><MoreVertical size={22} /></button>
                         {menu && active && (
                           <div className="absolute right-0 top-11 z-30 w-52 card shadow-float py-1.5 animate-fade">
-                            <button className="w-full text-left px-4 py-3 text-[14px] lg:text-[15px] active:bg-soft" onClick={() => { setEdit(!edit); setMenu(false); }}>{edit ? "Done editing" : "Edit stocks"}</button>
+                            <button className="w-full text-left px-4 py-3 text-[14px] lg:text-[15px] transition-colors hover:bg-soft active:bg-soft" onClick={() => { setEdit(!edit); setMenu(false); }}>{edit ? "Done editing" : "Edit stocks"}</button>
                             {lists && lists.length > 1 && (
-                              <button className="w-full text-left px-4 py-3 text-[14px] lg:text-[15px] text-sell active:bg-soft"
+                              <button className="w-full text-left px-4 py-3 text-[14px] lg:text-[15px] text-sell transition-colors hover:bg-soft active:bg-soft"
                                       onClick={() => { setMenu(false); if (window.confirm(`Delete "${active.name}"?`)) run(() => api(`/api/watchlists/${active.id}`, { method: "DELETE" })); }}>Delete list</button>
                             )}
                           </div>
@@ -165,9 +167,9 @@ export default function WatchlistPage() {
           {/* floating search & add pill */}
           <div className="fixed left-1/2 -translate-x-1/2 bottom-[calc(76px+env(safe-area-inset-bottom))] lg:bottom-8 lg:left-[calc(50%+124px)] z-30">
             <div className="flex items-center gap-1 rounded-full bg-white/95 backdrop-blur shadow-float border border-line pl-2 pr-1.5 py-1.5">
-              <button aria-label="Edit list" onClick={() => setEdit(!edit)} className={`h-11 w-11 grid place-items-center rounded-full ${edit ? "bg-ink text-white" : ""}`}><Trash2 size={19} strokeWidth={1.7} /></button>
+              <button aria-label="Edit list" onClick={() => setEdit(!edit)} className={`h-11 w-11 grid place-items-center rounded-full transition-colors ${edit ? "bg-ink text-white" : "hover:bg-soft"}`}><Trash2 size={19} strokeWidth={1.7} /></button>
               <span className="w-px h-6 bg-line" />
-              <button onClick={addStock} className="h-11 flex items-center gap-2 rounded-full bg-panel2 px-5 text-[15px] lg:text-[16px] text-[#444] whitespace-nowrap press"><Search size={19} />Search &amp; Add</button>
+              <button onClick={addStock} className="h-11 flex items-center gap-2 rounded-full bg-panel2 px-5 text-[15px] lg:text-[16px] text-[#444] whitespace-nowrap press hover:bg-[#e2e2e2]"><Search size={19} />Search &amp; Add</button>
             </div>
           </div>
         </>

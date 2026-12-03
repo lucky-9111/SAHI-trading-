@@ -58,18 +58,27 @@ function useHeight<T extends HTMLElement>(): [React.RefObject<T | null>, number]
   return [ref, h];
 }
 
+/** Time left in the F&O session. It ticks every second on its own, so the charts around it do not re-render with it. */
+function SessionTimer() {
+  const session = useMarketStatus("NFO");
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const left = session?.is_open && session.session_end ? Math.max(0, Math.floor((parseTime(session.session_end).getTime() - now) / 1000)) : null;
+  return <>{left != null ? [Math.floor(left / 3600), Math.floor((left % 3600) / 60), left % 60].map((n) => String(n).padStart(2, "0")).join(":") : "Closed"}</>;
+}
+
 function Pill({ children, onClick, cls = "" }: { children: ReactNode; onClick?: () => void; cls?: string }) {
-  return <button onClick={onClick} className={`shrink-0 h-[32px] px-4 rounded-full bg-white text-[15px] whitespace-nowrap flex items-center gap-1.5 press ${cls}`}>{children}</button>;
+  return <button onClick={onClick} className={`shrink-0 h-[32px] px-4 rounded-full bg-white text-[15px] whitespace-nowrap flex items-center gap-1.5 press ${onClick ? "hover:bg-[#f6f6f6]" : "cursor-default"} ${cls}`}>{children}</button>;
 }
 function RoundBtn({ children, onClick, label }: { children: ReactNode; onClick?: () => void; label: string }) {
-  return <button aria-label={label} onClick={onClick} className="shrink-0 h-[32px] w-[32px] rounded-full bg-white grid place-items-center press">{children}</button>;
+  return <button aria-label={label} onClick={onClick} className="shrink-0 h-[32px] w-[32px] rounded-full bg-white grid place-items-center press hover:bg-[#f6f6f6]">{children}</button>;
 }
 function SheetHead({ children }: { children: ReactNode }) {
   return <div className="px-4 pt-3 pb-3.5 border-b border-line text-[21px]">{children}</div>;
 }
 function SettingRow({ icon, title, sub, onClick }: { icon: ReactNode; title: string; sub: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="w-full flex items-center gap-4 px-4 py-4 text-left active:bg-soft">
+    <button onClick={onClick} className="w-full flex items-center gap-4 px-4 py-4 text-left transition-colors hover:bg-soft active:bg-soft">
       <span className="shrink-0 w-7 grid place-items-center">{icon}</span>
       <span className="flex-1 min-w-0"><span className="block text-[17px]">{title}</span><span className="block text-[14.5px] text-muted leading-snug">{sub}</span></span>
       <ChevronRight size={20} strokeWidth={1.6} className="text-muted shrink-0" />
@@ -101,7 +110,7 @@ function ChartCard({ title, onTitle, extra, price, change, pct, right, chart, lo
       <div ref={box} className="relative flex-1 min-h-0">
         {h > 0 && chart(h)}
         <div className="absolute left-4 top-2 z-[6]">
-          <button onClick={() => setOpen(!open)} className="h-[26px] pl-3 pr-2 rounded-full border border-line bg-white flex items-center gap-1.5 text-[14.5px]" aria-label="Lots">
+          <button onClick={() => setOpen(!open)} className="h-[26px] pl-3 pr-2 rounded-full border border-line bg-white flex items-center gap-1.5 text-[14.5px] transition-colors hover:border-[#cfcfcf]" aria-label="Lots">
             {lots} <ChevronDown size={15} strokeWidth={1.8} />
           </button>
           {open && (
@@ -110,7 +119,7 @@ function ChartCard({ title, onTitle, extra, price, change, pct, right, chart, lo
               <div className="absolute top-8 left-0 z-50 w-[92px] max-h-[220px] overflow-y-auto rounded-2xl bg-white shadow-float py-1 animate-fade">
                 {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => (
                   <button key={n} onClick={() => { onLots(n); setOpen(false); }}
-                          className={`w-full h-9 text-[15px] ${n === lots ? "bg-[#ececec] font-medium" : "active:bg-soft"}`}>{n} {n === 1 ? "lot" : "lots"}</button>
+                          className={`w-full h-9 text-[15px] ${n === lots ? "bg-[#ececec] font-medium" : "hover:bg-soft active:bg-soft"}`}>{n} {n === 1 ? "lot" : "lots"}</button>
                 ))}
               </div>
             </>
@@ -212,13 +221,6 @@ export default function ScalperPage() {
     api<{ pnl: { today: string | number } }>(`/api/accounts/${accountId}/dashboard`).then((d) => setPnl(Number(d.pnl.today))).catch(() => {});
   }, [accountId]);
   useEffect(() => { loadPnl(); const t = setInterval(loadPnl, 5000); return () => clearInterval(t); }, [loadPnl]);
-
-  // time left in the F&O session
-  const session = useMarketStatus("NFO");
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
-  const left = session?.is_open && session.session_end ? Math.max(0, Math.floor((parseTime(session.session_end).getTime() - now) / 1000)) : null;
-  const timer = left != null ? [Math.floor(left / 3600), Math.floor((left % 3600) / 60), left % 60].map((n) => String(n).padStart(2, "0")).join(":") : "Closed";
 
   // the option legs on screen
   const row = chain?.rows.find((r) => r.strike === strike) ?? null;
@@ -363,7 +365,7 @@ export default function ScalperPage() {
         <div className="h-full flex items-center gap-2 overflow-x-auto no-scrollbar pl-3 pr-16">
           <RoundBtn label="Close" onClick={() => (history.length > 1 ? nav(-1) : nav(`/trade?symbol=${symbol}&exchange=NSE`))}><X size={22} strokeWidth={1.8} /></RoundBtn>
           <RoundBtn label="Rotate layout" onClick={() => setLandscape(!landscape)}><RefreshCcw size={18} strokeWidth={1.8} className={landscape ? "rotate-90" : ""} /></RoundBtn>
-          <Pill cls="tabular-nums">{timer}</Pill>
+          <Pill cls="tabular-nums"><SessionTimer /></Pill>
           <Pill onClick={() => openSheet("positions")}>P&amp;L <span className={pnl != null ? (pnl < 0 ? "text-down" : "text-up") : ""}>{pnl != null ? inr(pnl).replace(".00", "") : "—"}</span></Pill>
           <Pill onClick={() => openSheet("positions")}>Positions</Pill>
           <Pill onClick={() => openSheet("orders")}>Orders</Pill>
@@ -373,7 +375,7 @@ export default function ScalperPage() {
         </div>
         <div className="absolute right-0 top-0 bottom-0 w-20 pointer-events-none bg-gradient-to-l from-[#e9e9e9] via-[#e9e9e9]/90 to-transparent" />
         <button aria-label="Scalper settings" onClick={() => setSheet("settings")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 h-[34px] w-[34px] rounded-full bg-white shadow-card grid place-items-center press"><EllipsisVertical size={20} strokeWidth={2} /></button>
+                className="absolute right-3 top-1/2 -translate-y-1/2 h-[34px] w-[34px] rounded-full bg-white shadow-card grid place-items-center press hover:bg-[#f6f6f6]"><EllipsisVertical size={20} strokeWidth={2} /></button>
       </div>
 
       {error && <div className="mx-3 mb-2 rounded-2xl bg-white px-4 py-3 text-[14px] text-down" role="alert">{error}</div>}

@@ -8,7 +8,7 @@ import { inr } from "../utils/format";
 
 function Tile({ to, icon, title, sub }: { to: string; icon: ReactNode; title: ReactNode; sub: string }) {
   return (
-    <Link to={to} className="card flex flex-col items-center justify-center text-center px-2 py-6 press">
+    <Link to={to} className="card flex flex-col items-center justify-center text-center px-2 py-6 press hover:border-[#cfcfcf]">
       <div className="mb-3">{icon}</div>
       <div className="text-[16px] lg:text-[16px] leading-tight">{title}</div>
       <div className="text-[13px] lg:text-[13px] text-muted mt-1.5">{sub}</div>
@@ -28,8 +28,8 @@ function Item({ to, Icon, title, sub, danger, onClick }: { to?: string; Icon: Lu
     </div>
   );
   return onClick
-    ? <button onClick={onClick} className="w-full text-left active:bg-soft transition-colors">{body}</button>
-    : <Link to={to ?? "#"} className="block active:bg-soft transition-colors">{body}</Link>;
+    ? <button onClick={onClick} className="w-full text-left hover:bg-soft active:bg-soft transition-colors">{body}</button>
+    : <Link to={to ?? "#"} className="block hover:bg-soft active:bg-soft transition-colors">{body}</Link>;
 }
 
 function Group({ children }: { children: ReactNode }) {
@@ -66,11 +66,11 @@ export default function ProfilePage() {
   const acc = accounts.find((a) => a.id === accountId);
   return (
     <div className="lg:max-w-[640px] lg:mx-auto pb-10">
-      <div className="lg:hidden"><BackBar right={<Link to="/settings" aria-label="Settings" className="h-10 w-10 grid place-items-center"><Settings size={26} strokeWidth={1.6} /></Link>} /></div>
+      <div className="lg:hidden"><BackBar right={<Link to="/settings" aria-label="Settings" className="h-10 w-10 grid place-items-center rounded-full transition-colors active:bg-soft"><Settings size={26} strokeWidth={1.6} /></Link>} /></div>
       <div className="flex flex-col items-center pt-4 lg:pt-2">
         <div className="h-[96px] w-[96px] rounded-full border-[2.5px] border-line grid place-items-center font-serif text-[36px] lg:text-[44px]">{user?.name?.[0]?.toUpperCase()}</div>
         <div className="mt-4 text-[21px] lg:text-[25px] font-medium">{user?.name}</div>
-        <Link to="/settings" className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-panel2 px-4 py-1.5 text-[15px] lg:text-[16px] press">Account details <ChevronRight size={17} /></Link>
+        <Link to="/settings" className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-panel2 px-4 py-1.5 text-[15px] lg:text-[16px] press hover:bg-[#e2e2e2]">Account details <ChevronRight size={17} /></Link>
       </div>
 
       <div className="grid grid-cols-3 gap-3 px-4 lg:px-0 mt-9">

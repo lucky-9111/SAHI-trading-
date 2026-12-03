@@ -181,7 +181,7 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
         <div className="flex items-center justify-between gap-2">
           <Segmented size={seg} label="Product" items={PRODUCTS[itype] as [string, string][]} value={product} onChange={setProduct} />
           <button type="button" aria-label="Order details" aria-pressed={details} onClick={() => setDetails(!details)} title="Risk, reward and charges"
-                  className={`h-12 w-12 lg:h-10 lg:w-10 shrink-0 grid place-items-center rounded-full border transition-colors ${details ? "border-ink bg-soft" : "border-line"}`}>
+                  className={`h-12 w-12 lg:h-10 lg:w-10 shrink-0 grid place-items-center rounded-full border transition-colors ${details ? "border-ink bg-soft" : "border-line hover:border-[#cfcfcf]"}`}>
             <SlidersHorizontal size={19} strokeWidth={1.7} />
           </button>
         </div>
@@ -192,10 +192,10 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
             {lots && <div className="text-[12px] lg:text-[13px] text-muted">1 lot = {lotSize} qty{Number(qty) > 0 ? ` · total ${Number(qty) * lotSize}` : ""}</div>}
           </div>
           <div className="flex items-center rounded-full bg-panel2 px-1.5 py-1.5 lg:py-1">
-            <button type="button" aria-label="Decrease quantity" className="h-11 w-11 lg:h-9 lg:w-9 grid place-items-center rounded-full active:bg-white text-[#555]" onClick={() => step(-1)}><Minus size={22} strokeWidth={1.6} /></button>
+            <button type="button" aria-label="Decrease quantity" className="h-11 w-11 lg:h-9 lg:w-9 grid place-items-center rounded-full select-none transition-colors hover:bg-white/70 active:bg-white text-[#555]" onClick={() => step(-1)}><Minus size={22} strokeWidth={1.6} /></button>
             <input aria-label="Quantity" className="w-16 bg-transparent text-center text-[16.5px] lg:text-[16px] outline-none" type="number" min="1" step="1" inputMode="numeric"
                    value={qty} onChange={(e) => setQty(e.target.value)} />
-            <button type="button" aria-label="Increase quantity" className="h-11 w-11 lg:h-9 lg:w-9 grid place-items-center rounded-full active:bg-white text-[#555]" onClick={() => step(1)}><Plus size={22} strokeWidth={1.6} /></button>
+            <button type="button" aria-label="Increase quantity" className="h-11 w-11 lg:h-9 lg:w-9 grid place-items-center rounded-full select-none transition-colors hover:bg-white/70 active:bg-white text-[#555]" onClick={() => step(1)}><Plus size={22} strokeWidth={1.6} /></button>
           </div>
         </div>
         {pv?.suggested_quantity ? (
@@ -250,7 +250,7 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
         </LevelCard>
 
         <label className="flex items-center justify-between gap-3"><span className={label}>Strategy</span>
-          <select className="h-12 lg:h-10 rounded-full border border-line bg-white px-4 text-[15px] lg:text-[14.5px] min-w-[170px] lg:min-w-[150px]" value={strategyId} onChange={(e) => setStrategyId(e.target.value)} aria-label="Strategy">
+          <select className="h-12 lg:h-10 rounded-full border border-line bg-white px-4 text-[15px] lg:text-[14.5px] min-w-[170px] lg:min-w-[150px] transition-colors hover:border-[#cfcfcf]" value={strategyId} onChange={(e) => setStrategyId(e.target.value)} aria-label="Strategy">
             {strategies.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>

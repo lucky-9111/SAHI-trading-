@@ -1,6 +1,6 @@
 import { ArrowLeftRight, Check, Pencil, Plus, Settings, TrendingUp, Minus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Segmented, Sheet, Switch } from "../components/ui";
+import { lockPageScroll, Segmented, Sheet, Switch } from "../components/ui";
 import { useLiveTick } from "../utils/liveSocket";
 import CandleChart, { type Candle, type Drawing, type DrawMode, type PriceLine } from "./CandleChart";
 import { ChartSync } from "./chartUtils";
@@ -48,7 +48,7 @@ function loadDrawings(key: string): Drawing[] {
 function Tool({ top, label, onClick, on }: { top: ReactNode; label: string; onClick: () => void; on?: boolean }) {
   return (
     <button onClick={onClick}
-            className={`min-w-0 h-[46px] lg:h-[52px] rounded-[12px] border flex flex-col items-center justify-center gap-[1px] px-1 press active:bg-soft ${on ? "border-ink" : "border-line"}`}>
+            className={`min-w-0 h-[46px] lg:h-[52px] rounded-[12px] border flex flex-col items-center justify-center gap-[1px] px-1 press active:bg-soft ${on ? "border-ink" : "border-line hover:border-[#cfcfcf]"}`}>
       <span className="h-[18px] flex items-center text-[13.5px] lg:text-[14.5px] leading-none text-ink">{top}</span>
       <span className="text-[12.5px] lg:text-[13.5px] leading-tight text-ink truncate max-w-full">{label}</span>
     </button>
@@ -61,7 +61,7 @@ function IntervalGrid({ items, value, onPick }: { items: [string, string][]; val
     <div className="grid grid-cols-3 gap-x-3 gap-y-3">
       {items.map(([t, label]) => (
         <button key={t} onClick={() => onPick(t)}
-                className={`h-[32px] rounded-full flex items-center justify-center gap-2 text-[15.5px] press ${t === value ? "border-[1.5px] border-ink text-ink" : "border border-line text-[#444]"}`}>
+                className={`h-[32px] rounded-full flex items-center justify-center gap-2 text-[15.5px] press ${t === value ? "border-[1.5px] border-ink text-ink" : "border border-line text-[#444] hover:border-[#cfcfcf]"}`}>
           {label}{t === value && <Check size={16} strokeWidth={1.8} />}
         </button>
       ))}
@@ -74,7 +74,7 @@ function SheetTitle({ children }: { children: ReactNode }) {
 }
 function PickRow({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="w-full flex items-center justify-between py-4 border-b border-line last:border-0 text-[16px] lg:text-[17px] active:bg-soft">
+    <button onClick={onClick} className="row-hl w-full flex items-center justify-between py-4 border-b border-line last:border-0 text-[16px] lg:text-[17px] active:bg-soft">
       <span className={on ? "font-medium" : ""}>{label}</span>{on && <Check size={20} strokeWidth={2} />}
     </button>
   );
@@ -142,11 +142,10 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
   // full screen: the page behind does not scroll, Esc leaves
   useEffect(() => {
     if (!full) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const unlock = lockPageScroll();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFull(false);
     window.addEventListener("keydown", onKey);
-    return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
+    return () => { unlock(); window.removeEventListener("keydown", onKey); };
   }, [full]);
   const [vh, setVh] = useState(() => window.innerHeight);
   useEffect(() => {
@@ -223,7 +222,7 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
               {([["range", <ArrowLeftRight size={18} strokeWidth={1.8} />, "Range"], ["indicators", <span className="font-serif italic text-[16px]">fx</span>, "Indicator"],
                  ["drawing", <Pencil size={17} strokeWidth={1.7} />, "Drawing"], ["settings", <Settings size={18} strokeWidth={1.7} />, "Settings"]] as const).map(([k, icon, label]) => (
                 <button key={k} onClick={() => { onMenuClose?.(); setSheet(k); }}
-                        className="h-[44px] rounded-[12px] bg-[#efefef] flex flex-col items-center justify-center gap-0.5 text-[13px] press active:brightness-95">
+                        className="h-[44px] rounded-[12px] bg-[#efefef] flex flex-col items-center justify-center gap-0.5 text-[13px] press hover:bg-[#e8e8e8] active:brightness-95">
                   <span className="h-[18px] flex items-center">{icon}</span>{label}
                 </button>
               ))}
@@ -276,10 +275,10 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
       <Sheet open={sheet === "drawing"} onClose={() => setSheet(null)} label="Drawing">
         <div className="px-5 lg:px-6 pb-[calc(16px+env(safe-area-inset-bottom))]">
           <SheetTitle>Drawing</SheetTitle>
-          <button onClick={() => pickDraw("hline")} className="w-full flex items-center gap-3 py-4 border-b border-line text-[16px] lg:text-[17px] active:bg-soft">
+          <button onClick={() => pickDraw("hline")} className="row-hl w-full flex items-center gap-3 py-4 border-b border-line text-[16px] lg:text-[17px] active:bg-soft">
             <Minus size={20} /> Horizontal line
           </button>
-          <button onClick={() => pickDraw("trend")} className="w-full flex items-center gap-3 py-4 border-b border-line text-[16px] lg:text-[17px] active:bg-soft">
+          <button onClick={() => pickDraw("trend")} className="row-hl w-full flex items-center gap-3 py-4 border-b border-line text-[16px] lg:text-[17px] active:bg-soft">
             <TrendingUp size={20} /> Trend line
           </button>
           <button disabled={!drawings.length} onClick={() => { saveDrawings([]); setSheet(null); }}

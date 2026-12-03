@@ -72,9 +72,9 @@ function ActionSheet({ p, ltp, accountId, onClose, onDone }: { p: PositionRow; l
         <div className="flex items-center justify-between">
           <span className="text-[16px] lg:text-[17px] text-muted">Exit quantity</span>
           <div className="flex items-center rounded-full bg-panel2 px-2 py-1.5">
-            <button aria-label="Less" className="h-11 w-11 grid place-items-center rounded-full active:bg-white" onClick={() => setQty(String(Math.max(step, Number(qty) - step)))}><Minus size={20} /></button>
+            <button aria-label="Less" className="h-11 w-11 grid place-items-center rounded-full transition-colors hover:bg-white/70 active:bg-white" onClick={() => setQty(String(Math.max(step, Number(qty) - step)))}><Minus size={20} /></button>
             <input aria-label="Exit quantity" className="w-20 bg-transparent text-center text-[16px] lg:text-[18px] font-medium outline-none" type="number" value={qty} onChange={(e) => setQty(e.target.value)} />
-            <button aria-label="More" className="h-11 w-11 grid place-items-center rounded-full active:bg-white" onClick={() => setQty(String(Math.min(p.quantity, Number(qty) + step)))}><Plus size={20} /></button>
+            <button aria-label="More" className="h-11 w-11 grid place-items-center rounded-full transition-colors hover:bg-white/70 active:bg-white" onClick={() => setQty(String(Math.min(p.quantity, Number(qty) + step)))}><Plus size={20} /></button>
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
@@ -88,7 +88,7 @@ function ActionSheet({ p, ltp, accountId, onClose, onDone }: { p: PositionRow; l
             {busy ? "Please wait…" : Number(qty) < p.quantity ? "Partial exit" : "Exit position"}
           </button>
         </div>
-        <Link to={`/trade?symbol=${p.chart_symbol}&exchange=${p.chart_exchange}`} className="flex items-center justify-center gap-2 text-[14px] lg:text-[15px] text-muted"><LineChart size={17} /> Open chart</Link>
+        <Link to={`/trade?symbol=${p.chart_symbol}&exchange=${p.chart_exchange}`} className="flex items-center justify-center gap-2 text-[14px] lg:text-[15px] text-muted transition-colors hover:text-ink"><LineChart size={17} /> Open chart</Link>
       </div>
     </Sheet>
   );
@@ -150,7 +150,7 @@ export default function PositionsPage() {
               const { pnl, cur, pct } = live(p, ltpOf(p));
               const lots = p.instrument_type !== "EQ" ? ` · ${p.quantity / p.lot_size} lot` : "";
               return (
-                <button key={p.id} className="w-full text-left row active:bg-soft transition-colors" onClick={() => setPicked(p)}>
+                <button key={p.id} className="w-full text-left row row-hl active:bg-soft transition-colors" onClick={() => setPicked(p)}>
                   <div className="min-w-0">
                     <div className="row-name">{displayName(p.symbol)}</div>
                     <div className="row-sub">{p.side === "SELL" ? "Short · " : ""}{p.quantity} qty{lots} · avg {price(p.avg_price)}{p.stop_loss ? ` · SL ${price(p.stop_loss)}` : ""}</div>

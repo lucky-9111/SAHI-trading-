@@ -38,7 +38,7 @@ export default function LoginPage() {
                value={password} onChange={(e) => setPassword(e.target.value)} required />
         {error && <div role="alert" className="text-[13px] lg:text-[14px] text-down">{error}</div>}
         <button className="btn-pill w-full" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Log in" : "Create account"}</button>
-        <button type="button" className="w-full text-[14px] lg:text-[15px] text-muted active:opacity-60"
+        <button type="button" className="w-full text-[14px] lg:text-[15px] text-muted transition-colors hover:text-ink active:opacity-60"
                 onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>
           {mode === "login" ? "New here? Create an account" : "Already registered? Log in"}
         </button>

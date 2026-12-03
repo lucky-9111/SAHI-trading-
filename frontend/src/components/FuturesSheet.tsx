@@ -39,7 +39,7 @@ export default function FuturesSheet({ open, onClose, underlying, futures, spot,
           const prem = ltp != null && spot ? ltp - spot : null;
           return (
             <button key={f.symbol} onClick={() => onPick(f)}
-                    className="w-full text-left py-5 border-b border-line last:border-0 active:bg-soft press">
+                    className="row-hl w-full text-left py-5 border-b border-line last:border-0 active:bg-soft press">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-[16px] lg:text-[18px] truncate">{futureName(underlying, f.expiry)}</div>

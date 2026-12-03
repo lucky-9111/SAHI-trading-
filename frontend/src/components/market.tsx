@@ -35,7 +35,7 @@ export function IndexCard({ i, active, onClick, to }: { i: IndexRow; active?: bo
       <div className={`mt-1 lg:mt-1.5 text-[13px] lg:text-[15.5px] whitespace-nowrap ${pnlClass(i.change)}`}>{changeText(i.change, i.pct)}</div>
     </>
   );
-  const cls = `card shrink-0 w-[137px] lg:w-[210px] px-4 py-3 lg:py-4 text-left press transition-colors ${active ? "!border-ink border-[1.5px]" : ""}`;
+  const cls = `card shrink-0 w-[137px] lg:w-[210px] px-4 py-3 lg:py-4 text-left press hover:border-[#cfcfcf] ${active ? "!border-ink border-[1.5px]" : ""}`;
   if (to) return <Link to={to} className={cls}>{body}</Link>;
   return <button onClick={onClick} className={cls}>{body}</button>;
 }
@@ -51,13 +51,13 @@ export function TrendTile({ i }: { i: IndexRow }) {
 
 export function StockRow({ r, action, sub }: { r: QuoteRow; action?: React.ReactNode; sub?: React.ReactNode }) {
   return (
-    <div className="row">
-      <Link to={`/trade?symbol=${r.symbol}&exchange=${r.exchange}`} className="flex-1 min-w-0 active:opacity-60">
+    <div className="row row-hl">
+      <Link to={`/trade?symbol=${r.symbol}&exchange=${r.exchange}`} className="row-link flex-1 min-w-0 active:opacity-60">
         <div className="row-name">{displayName(r.symbol)}</div>
         <div className="row-sub">{sub ?? r.exchange}</div>
       </Link>
       <PriceCell ltp={r.ltp} change={r.change} pct={r.pct} />
-      {action && <div className="ml-1">{action}</div>}
+      {action && <div className="ml-1 relative z-[1]">{action}</div>}
     </div>
   );
 }
@@ -70,8 +70,8 @@ export function ContractRow({ r, icon }: { r: ContractQuote; icon?: boolean }) {
   const expToday = r.expiry === today();
   const commodity = r.symbol in COMMODITY_NAMES;
   return (
-    <div className="row">
-      <Link to={`/trade?symbol=${r.symbol}&exchange=${r.exchange}`} className="flex-1 min-w-0 flex items-center gap-4 active:opacity-60">
+    <div className="row row-hl">
+      <Link to={`/trade?symbol=${r.symbol}&exchange=${r.exchange}`} className="row-link flex-1 min-w-0 flex items-center gap-4 active:opacity-60">
         {icon && <CommodityIcon name={r.symbol} />}
         <div className="min-w-0">
           <div className="row-name">{displayName(r.symbol)}</div>

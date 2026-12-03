@@ -58,9 +58,9 @@ export default function ConsoleLayout({ kind }: { kind: "admin" | "dev" }) {
             </NavLink>
           ))}
           <div className="text-[11px] uppercase tracking-wider text-faint px-3 pt-5 pb-1">Go to</div>
-          <Link to="/" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[14px] text-[#444] hover:bg-soft"><BarChart3 size={18} strokeWidth={1.7} />Trading app</Link>
-          {kind === "admin" && user.role === "developer" && <Link to="/dev" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[14px] text-[#444] hover:bg-soft"><Shield size={18} strokeWidth={1.7} />Developer console</Link>}
-          {kind === "dev" && <Link to="/admin" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[14px] text-[#444] hover:bg-soft"><Users size={18} strokeWidth={1.7} />Admin console</Link>}
+          <Link to="/" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[14px] text-[#444] transition-colors hover:bg-soft"><BarChart3 size={18} strokeWidth={1.7} />Trading app</Link>
+          {kind === "admin" && user.role === "developer" && <Link to="/dev" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[14px] text-[#444] transition-colors hover:bg-soft"><Shield size={18} strokeWidth={1.7} />Developer console</Link>}
+          {kind === "dev" && <Link to="/admin" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[14px] text-[#444] transition-colors hover:bg-soft"><Users size={18} strokeWidth={1.7} />Admin console</Link>}
         </nav>
         <div className="m-3 rounded-2xl bg-soft px-3 py-2.5">
           <div className="text-[13.5px] font-medium truncate">{user.name}</div>

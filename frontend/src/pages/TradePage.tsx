@@ -258,8 +258,8 @@ export default function TradePage() {
       {/* phone header */}
       <div className="lg:hidden sticky top-0 z-30 bg-white">
         <BackBar title={title} right={<>
-          <button aria-label="Search" className="h-10 w-10 grid place-items-center" onClick={() => openSearch()}><Search size={23} strokeWidth={1.8} /></button>
-          <button aria-label="More" className="h-10 w-9 grid place-items-center" onClick={() => setMenuOpen(!menuOpen)}><EllipsisVertical size={23} strokeWidth={2} /></button>
+          <button aria-label="Search" className="h-10 w-10 grid place-items-center rounded-full transition-colors active:bg-soft" onClick={() => openSearch()}><Search size={23} strokeWidth={1.8} /></button>
+          <button aria-label="More" className="h-10 w-9 grid place-items-center rounded-full transition-colors active:bg-soft" onClick={() => setMenuOpen(!menuOpen)}><EllipsisVertical size={23} strokeWidth={2} /></button>
         </>} />
         {menuOpen && (
           <>
@@ -304,7 +304,7 @@ export default function TradePage() {
 
           {/* future / option chain: the underlying stock or index, tap to go back to it */}
           {subView && (
-            <button onClick={() => nav(stockUrl)} className="w-full flex items-center gap-3 px-4 lg:px-0 py-4 mb-4 border-y border-line text-left active:bg-soft">
+            <button onClick={() => nav(stockUrl)} className="row-hl w-full flex items-center gap-3 px-4 lg:px-0 py-4 mb-4 border-y border-line text-left active:bg-soft">
               <span className="text-[16px] lg:text-[18px] font-medium flex-1 truncate">{isIndexU ? displayName(symbol) : symbol}</span>
               <span className="text-[16px] lg:text-[17px] tabular-nums">{isStock ? (liveQuote?.ltp != null ? price(liveQuote.ltp) : "—") : fno?.spot != null ? price(fno.spot) : "—"}</span>
               {isStock && liveQuote && <span className={`text-[15px] lg:text-[16px] tabular-nums ${pnlClass(liveQuote.change ?? 0)}`}>{changeText(liveQuote.change, liveQuote.pct)}</span>}

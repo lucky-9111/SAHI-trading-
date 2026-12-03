@@ -137,7 +137,7 @@ function DetailSheet({ id, accountId, onClose, onCancel, busy }: { id: number; a
             </div>
             <div className="flex gap-3">
               {d.cancellable && (
-                <button className="btn flex-1 py-3.5 border border-sell text-sell text-[15.5px]" disabled={busy} onClick={() => onCancel(d.id)}>{busy ? "Cancelling…" : "Cancel order"}</button>
+                <button className="btn flex-1 py-3.5 border border-sell text-sell text-[15.5px] hover:bg-sellbg/40" disabled={busy} onClick={() => onCancel(d.id)}>{busy ? "Cancelling…" : "Cancel order"}</button>
               )}
               <Link to={`/trade?symbol=${d.chart_symbol}&exchange=${d.chart_exchange}`} className="btn-ghost flex-1 py-3.5 text-[15.5px]">Chart</Link>
             </div>
@@ -178,7 +178,7 @@ export default function OrderBookPage() {
 
   return (
     <div className="lg:max-w-[880px]">
-      <PageTitle right={<Link to="/trade-book" className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-line px-4 py-2 text-[13px] lg:text-[14px] press"><History size={16} />Trade history</Link>}>Orders</PageTitle>
+      <PageTitle right={<Link to="/trade-book" className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-line px-4 py-2 text-[13px] lg:text-[14px] press hover:bg-soft"><History size={16} />Trade history</Link>}>Orders</PageTitle>
       <div className="hidden lg:block -mt-2 mb-3"><MarketPill /></div>
       {error && <div role="alert" className="mx-4 lg:mx-0 mb-3 rounded-2xl bg-sellbg/60 px-4 py-3 text-[14px] lg:text-[15px] text-sell">{error}</div>}
       {rows === null ? <div className="px-4 lg:px-0"><Skeleton rows={6} /></div> : rows.length === 0 ? (
@@ -201,8 +201,8 @@ export default function OrderBookPage() {
             {shown.map((o) => {
               const buy = o.side === "BUY";
               return (
-                <div key={o.id} className="row items-start">
-                  <button onClick={() => show(o.id)} className="flex-1 min-w-0 text-left active:opacity-60">
+                <div key={o.id} className="row row-hl items-start">
+                  <button onClick={() => show(o.id)} className="row-link flex-1 min-w-0 text-left active:opacity-60">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className={`rounded-md px-2 py-0.5 text-[12px] lg:text-[13px] font-medium ${buy ? "bg-buybg text-buy" : "bg-sellbg text-sell"}`}>{o.side}</span>
                       <span className="row-name">{displayName(o.symbol)}</span>
@@ -216,7 +216,7 @@ export default function OrderBookPage() {
                     <div className="row-price">{o.avg_price ? inr(o.avg_price) : o.limit_price ? inr(o.limit_price) : o.trigger_price ? inr(o.trigger_price) : "Market"}</div>
                     <div className="row-chg flex items-center justify-end gap-1.5"><StatusBadge status={o.status} /><span className="text-muted">{when(o.created_at)}</span></div>
                     {o.cancellable && (
-                      <button className="mt-2 rounded-full border border-line px-3.5 py-1 text-[12px] lg:text-[13px] press disabled:opacity-40" disabled={busy === o.id} onClick={() => cancel(o.id)}>
+                      <button className="relative z-[1] mt-2 rounded-full border border-line bg-white px-3.5 py-1 text-[12px] lg:text-[13px] press hover:border-[#cfcfcf] disabled:opacity-40" disabled={busy === o.id} onClick={() => cancel(o.id)}>
                         {busy === o.id ? "Cancelling…" : "Cancel"}
                       </button>
                     )}

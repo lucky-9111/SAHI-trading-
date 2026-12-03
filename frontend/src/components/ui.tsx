@@ -5,6 +5,17 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { useNavigate } from "react-router-dom";
 import { changeText, pnlClass, price as fmtPrice } from "../utils/format";
 
+/** Run `fn` whenever one of `els` changes size (the web font arriving, a window resize); window resizes where ResizeObserver is missing. */
+function watchSizes(fn: () => void, els: (Element | null)[]): () => void {
+  if (typeof ResizeObserver === "undefined") {
+    window.addEventListener("resize", fn);
+    return () => window.removeEventListener("resize", fn);
+  }
+  const ro = new ResizeObserver(() => fn());
+  els.forEach((e) => e && ro.observe(e));
+  return () => ro.disconnect();
+}
+
 /* ---------------------------------------------------------------- underline tabs (F&O · Stocks · …) */
 export function Tabs<T extends string>({ items, value, onChange, size = "lg", className = "", right }: {
   items: { value: T; label: ReactNode; info?: boolean }[]; value: T; onChange: (v: T) => void; size?: "lg" | "md"; className?: string; right?: ReactNode;
@@ -12,28 +23,28 @@ export function Tabs<T extends string>({ items, value, onChange, size = "lg", cl
   const wrap = useRef<HTMLDivElement>(null);
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
+  const shown = useRef(false);
 
   useLayoutEffect(() => {
-    const el = refs.current[value];
-    if (!el || !wrap.current) return;
-    setBar({ left: el.offsetLeft, width: el.offsetWidth });
-    el.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+    const el = refs.current[value], strip = wrap.current;
+    if (!el || !strip) return;
+    const measure = () => setBar((b) => (b && b.left === el.offsetLeft && b.width === el.offsetWidth ? b : { left: el.offsetLeft, width: el.offsetWidth }));
+    measure();
+    // bring the chosen tab into view inside the strip only, so the page itself never jumps (instant the first time, smooth after)
+    strip.scrollTo?.({ left: el.offsetLeft - (strip.clientWidth - el.offsetWidth) / 2, behavior: shown.current ? "smooth" : "auto" });
+    shown.current = true;
+    return watchSizes(measure, [strip, ...Object.values(refs.current)]);   // the underline follows when the font arrives or the window resizes
   }, [value, items.length]);
-  useEffect(() => {
-    const onResize = () => { const el = refs.current[value]; if (el) setBar({ left: el.offsetLeft, width: el.offsetWidth }); };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [value]);
 
   const text = size === "lg" ? "text-[16px] lg:text-[17px]" : "text-[15.5px] lg:text-[16px]";
   return (
     <div className={`relative flex items-stretch border-b border-line ${className}`}>
       <div ref={wrap} role="tablist" className="relative flex-1 flex gap-6 lg:gap-7 overflow-x-auto no-scrollbar px-4 lg:px-0">
         {items.map((it) => (
-          <button key={it.value} ref={(el) => { refs.current[it.value] = el; }} role="tab" aria-selected={value === it.value}
+          <button key={it.value} ref={(el) => { refs.current[it.value] = el; }} type="button" role="tab" aria-selected={value === it.value}
                   onClick={() => onChange(it.value)}
-                  className={`relative shrink-0 py-2.5 lg:py-3.5 ${text} whitespace-nowrap transition-colors duration-200 flex items-center gap-1.5 ${
-                    value === it.value ? "text-ink font-medium" : "text-muted"}`}>
+                  className={`relative shrink-0 py-2.5 lg:py-3.5 ${text} whitespace-nowrap transition-colors duration-200 flex items-center gap-1.5 select-none focus-visible:outline-offset-[-2px] ${
+                    value === it.value ? "text-ink font-medium" : "text-muted hover:text-ink"}`}>
             {it.label}{it.info && <Info size={16} strokeWidth={1.8} className="h-[15px] w-[15px] lg:h-4 lg:w-4" />}
           </button>
         ))}
@@ -56,7 +67,10 @@ export function Segmented<T extends string>({ items, value, onChange, tone = "da
   const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
   useLayoutEffect(() => {
     const el = refs.current[value];
-    if (el) setPill({ left: el.offsetLeft, width: el.offsetWidth });
+    if (!el) return;
+    const measure = () => setPill((p) => (p && p.left === el.offsetLeft && p.width === el.offsetWidth ? p : { left: el.offsetLeft, width: el.offsetWidth }));
+    measure();
+    return watchSizes(measure, Object.values(refs.current));   // the pill follows when the font arrives
   }, [value, items.length]);
   const pad = size === "sm" ? "px-4 py-[6px] text-[14px] lg:text-[15px]" : "px-5 py-[7px] text-[15px] lg:text-[16.5px]";
   return (
@@ -69,8 +83,8 @@ export function Segmented<T extends string>({ items, value, onChange, tone = "da
         return (
           <button key={v} ref={(el) => { refs.current[v] = el; }} type="button" aria-pressed={on} disabled={off}
                   onClick={() => onChange(v)}
-                  className={`relative z-10 rounded-full whitespace-nowrap transition-colors duration-200 flex items-center gap-1.5 ${pad} ${
-                    on ? (tone === "dark" ? "text-white font-medium" : "text-ink font-medium") : off ? "text-faint" : "text-ink/80"}`}>
+                  className={`relative z-10 rounded-full whitespace-nowrap transition-colors duration-200 flex items-center gap-1.5 select-none ${pad} ${
+                    on ? (tone === "dark" ? "text-white font-medium" : "text-ink font-medium") : off ? "text-faint" : "text-ink/80 hover:text-ink"}`}>
             {l}
           </button>
         );
@@ -130,7 +144,7 @@ export function BackBar({ right, title }: { right?: ReactNode; title?: ReactNode
   const nav = useNavigate();
   return (
     <div className="sticky top-0 z-20 bg-white/95 backdrop-blur flex items-center justify-between px-3 h-14">
-      <button aria-label="Back" className="h-10 w-10 grid place-items-center rounded-full active:bg-soft" onClick={() => (history.length > 1 ? nav(-1) : nav("/"))}>
+      <button aria-label="Back" className="h-10 w-10 grid place-items-center rounded-full transition-colors hover:bg-soft active:bg-soft" onClick={() => (history.length > 1 ? nav(-1) : nav("/"))}>
         <ChevronLeft size={28} strokeWidth={1.8} className="h-[25px] w-[25px] lg:h-7 lg:w-7" />
       </button>
       {title && <div className="flex-1 min-w-0 px-1">{title}</div>}
@@ -150,7 +164,7 @@ export function SectionHeader({ title, right }: { title: ReactNode; right?: Reac
 
 export function ViewAll({ onClick, label = "View all" }: { onClick?: () => void; label?: string }) {
   return (
-    <button onClick={onClick} className="w-full flex items-center justify-between py-3.5 lg:py-4 text-[15.5px] lg:text-[17px] text-muted active:opacity-60">
+    <button onClick={onClick} className="w-full flex items-center justify-between py-3.5 lg:py-4 text-[15.5px] lg:text-[17px] text-muted transition-colors hover:text-ink active:opacity-60">
       {label}<ChevronRight size={20} strokeWidth={1.6} />
     </button>
   );
@@ -181,17 +195,31 @@ export function Skeleton({ rows = 4 }: { rows?: number }) {
 }
 
 /* ---------------------------------------------------------------- bottom sheet */
+/** Stop the page behind a sheet from scrolling. Where the page shows a classic scrollbar (Windows desktops) its room is kept,
+ *  so nothing behind the sheet shifts sideways when the sheet opens or closes. Returns the undo. */
+export function lockPageScroll(): () => void {
+  const html = document.documentElement, body = document.body;
+  const prev = { overflow: body.style.overflow, gutter: html.style.getPropertyValue("scrollbar-gutter") };
+  const bar = window.innerWidth > html.clientWidth;
+  body.style.overflow = "hidden";
+  if (bar) html.style.setProperty("scrollbar-gutter", "stable");
+  return () => {
+    body.style.overflow = prev.overflow;
+    if (prev.gutter) html.style.setProperty("scrollbar-gutter", prev.gutter);
+    else html.style.removeProperty("scrollbar-gutter");
+  };
+}
+
 /** A sheet that slides up over a dimmed page on phones and sits centred on large screens. Drag the handle down (or tap outside) to close. */
 export function Sheet({ open, onClose, children, label }: { open: boolean; onClose: () => void; children: ReactNode; label?: string }) {
   const [dy, setDy] = useState(0);
   const start = useRef<number | null>(null);
   useEffect(() => {
     if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const unlock = lockPageScroll();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
-    return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
+    return () => { unlock(); window.removeEventListener("keydown", onKey); };
   }, [open, onClose]);
   if (!open) return null;
   return createPortal(

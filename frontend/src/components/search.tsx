@@ -19,7 +19,9 @@ export default function SearchOverlay() {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<InstrumentHit[]>([]);
   const [busy, setBusy] = useState(false);
+  const [active, setActive] = useState(-1);          // result picked with the arrow keys (-1: none yet)
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => { listener = (o) => { setOpts(o); setQ(""); setHits([]); }; return () => { listener = null; }; }, []);
   useEffect(() => { if (opts) setTimeout(() => input.current?.focus(), 60); }, [opts]);
@@ -29,6 +31,8 @@ export default function SearchOverlay() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [opts]);
+  useEffect(() => { setActive(-1); }, [hits]);
+  useEffect(() => { list.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" }); }, [active]);
   useEffect(() => {
     const term = q.trim();
     if (!term) { setHits([]); return; }
@@ -58,17 +62,21 @@ export default function SearchOverlay() {
           </button>
           <Search size={20} className="text-muted hidden lg:block ml-2" />
           <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search"
-                 onKeyDown={(e) => e.key === "Enter" && hits[0] && pick(hits[0])}
+                 onKeyDown={(e) => {
+                   if (e.key === "ArrowDown" && hits.length) { e.preventDefault(); setActive((a) => Math.min(a + 1, hits.length - 1)); }
+                   else if (e.key === "ArrowUp" && hits.length) { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
+                   else if (e.key === "Enter" && hits.length) pick(hits[active] ?? hits[0]);
+                 }}
                  placeholder={opts.placeholder ?? "Search stocks, indices, commodities"}
                  className="flex-1 h-11 text-[16px] lg:text-[17px] outline-none placeholder:text-faint bg-transparent" />
-          {q && <button aria-label="Clear" className="h-9 w-9 grid place-items-center rounded-full bg-panel2" onClick={() => setQ("")}><X size={16} /></button>}
+          {q && <button aria-label="Clear" className="h-9 w-9 grid place-items-center rounded-full bg-panel2 transition-colors hover:bg-[#e2e2e2]" onClick={() => setQ("")}><X size={16} /></button>}
         </div>
-        <div className="flex-1 overflow-y-auto px-4">
+        <div ref={list} className="flex-1 overflow-y-auto overscroll-contain px-4">
           {!q.trim() && recent.length > 0 && (
             <>
               <div className="pt-5 pb-2 text-[12px] lg:text-[13px] uppercase tracking-wide text-muted">Recently viewed</div>
               {recent.slice(0, 8).map((r) => (
-                <button key={r.symbol + r.exchange} className="w-full row text-left active:bg-soft"
+                <button key={r.symbol + r.exchange} className="w-full row row-hl text-left active:bg-soft"
                         onClick={() => pick({ id: 0, symbol: r.symbol, exchange: r.exchange, name: null, instrument_type: "" })}>
                   <div className="flex items-center gap-3 min-w-0"><Clock size={18} className="text-faint shrink-0" />
                     <div className="min-w-0"><div className="row-name">{displayName(r.symbol)}</div><div className="row-sub">{r.exchange}</div></div></div>
@@ -76,8 +84,8 @@ export default function SearchOverlay() {
               ))}
             </>
           )}
-          {hits.map((h) => (
-            <button key={`${h.exchange}${h.symbol}${h.id}`} className="w-full row text-left active:bg-soft" onClick={() => pick(h)}>
+          {hits.map((h, i) => (
+            <button key={`${h.exchange}${h.symbol}${h.id}`} data-active={i === active} className="w-full row row-hl text-left active:bg-soft" onClick={() => pick(h)}>
               <div className="min-w-0">
                 <div className="row-name">{displayName(h.symbol)}</div>
                 <div className="row-sub">{h.symbol !== displayName(h.symbol) ? `${h.symbol} · ` : ""}{h.exchange}</div>

@@ -76,6 +76,12 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
   const [results, setResults] = useState<{ label: string; ok: boolean; text: string }[] | null>(null);
   const [picked, setPicked] = useState<PickedLeg | null>(null);
   const [analytics, setAnalytics] = useState(false);
+  useEffect(() => {
+    if (!menu) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [menu]);
 
   useEffect(() => { if (!expiries.includes(expiry)) setExpiry(expiries[0] ?? ""); }, [expiries, expiry]);
   useEffect(() => {
@@ -178,7 +184,7 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
     const cells = cols === "both" && side === "left" ? [oi, ltp] : [ltp, oi];
     return (
       <button disabled={!l} onClick={() => l && pick(l, strike, kind)}
-              className={`relative ${cols === "both" ? "col-span-2" : "col-span-2"} grid grid-cols-2 h-full text-center active:bg-soft disabled:active:bg-transparent ${bk ? "bg-[#f1f1f1]" : ""}`}>
+              className={`relative ${cols === "both" ? "col-span-2" : "col-span-2"} grid grid-cols-2 h-full text-center transition-colors active:bg-soft disabled:active:bg-transparent ${bk ? "bg-[#f1f1f1]" : "enabled:hover:bg-soft"}`}>
         {cells}
         {bk && <span className={`absolute top-1.5 ${side === "left" ? "left-1.5" : "right-1.5"} h-[18px] min-w-[18px] px-1 rounded-[5px] text-[11px] font-medium text-white grid place-items-center ${bk.side === "BUY" ? "bg-buy" : "bg-sell"}`}>
           {bk.side === "BUY" ? "B" : "S"}{bk.lots > 1 ? bk.lots : ""}</span>}
@@ -216,7 +222,7 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
         <div className="flex-1 min-w-0 overflow-hidden">
           <div className="flex items-center gap-2">
             <button onClick={onSearch} className="text-[17px] lg:text-[22px] underline underline-offset-4 decoration-1 truncate">{title}</button>
-            <button aria-label="Chart" onClick={onChart} className="h-7 w-7 grid place-items-center -my-1"><ChartLine size={19} strokeWidth={1.8} /></button>
+            <button aria-label="Chart" onClick={onChart} className="h-7 w-7 grid place-items-center -my-1 rounded-full transition-colors hover:bg-black/5"><ChartLine size={19} strokeWidth={1.8} /></button>
           </div>
           <div className="flex items-baseline gap-1.5 whitespace-nowrap">
             <span className="text-[18px] lg:text-[19px] font-medium tabular-nums">{spotNow != null ? spotNow.toFixed(2) : "—"}</span>
@@ -232,10 +238,10 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
 
       {/* Options analytics · Options Scalper */}
       <div className="shrink-0 flex items-center justify-between gap-2 px-3 lg:px-0 pt-1 pb-2">
-        <button onClick={() => setAnalytics(true)} className="shrink-0 whitespace-nowrap h-[33px] px-4 rounded-full bg-white flex items-center gap-2.5 text-[14.5px] lg:text-[16px] press lg:border lg:border-line">
+        <button onClick={() => setAnalytics(true)} className="shrink-0 whitespace-nowrap h-[33px] px-4 rounded-full bg-white flex items-center gap-2.5 text-[14.5px] lg:text-[16px] press lg:border lg:border-line lg:hover:border-[#cfcfcf]">
           <span className="h-[9px] w-[9px] rounded-full bg-[#d93636]" /> Options analytics
         </button>
-        <button onClick={onScalper} className="shrink-0 whitespace-nowrap h-[33px] px-3.5 rounded-full bg-white flex items-center gap-2 text-[14.5px] lg:text-[16px] press lg:border lg:border-line">
+        <button onClick={onScalper} className="shrink-0 whitespace-nowrap h-[33px] px-3.5 rounded-full bg-white flex items-center gap-2 text-[14.5px] lg:text-[16px] press lg:border lg:border-line lg:hover:border-[#cfcfcf]">
           <span className="h-[20px] w-[20px] rounded-[5px] grid place-items-center bg-[#7a1149]"><Zap size={12} strokeWidth={2.4} color="#fff" /></span> Options Scalper
         </button>
       </div>
@@ -245,26 +251,26 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
         <div className="shrink-0 relative flex items-center justify-between gap-2 px-4 h-[54px]">
           {both ? (
             <>
-              <button onClick={() => setMode("call")} className="h-[27px] pl-1.5 pr-3 rounded-full border border-line flex items-center gap-1 text-[14px] whitespace-nowrap">
+              <button onClick={() => setMode("call")} className="h-[27px] pl-1.5 pr-3 rounded-full border border-line flex items-center gap-1 text-[14px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
                 <ChevronLeft size={16} strokeWidth={2} /> CALL
               </button>
               <div className="flex items-center gap-2.5">
-                <button onClick={() => setMenu(!menu)} className="h-[27px] pl-3.5 pr-2.5 rounded-full border border-line flex items-center gap-1.5 text-[14.5px] whitespace-nowrap">
+                <button onClick={() => setMenu(!menu)} className="h-[27px] pl-3.5 pr-2.5 rounded-full border border-line flex items-center gap-1.5 text-[14.5px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
                   {expiry ? expiryText(expiry) : "—"} <ChevronDown size={16} strokeWidth={1.8} />
                 </button>
-                <button aria-label="Option chain settings" onClick={() => setSettings(true)} className="h-[25px] w-[25px] rounded-full border border-line grid place-items-center"><Settings size={15} strokeWidth={1.8} /></button>
+                <button aria-label="Option chain settings" onClick={() => setSettings(true)} className="h-[25px] w-[25px] rounded-full border border-line grid place-items-center transition-colors hover:border-[#cfcfcf]"><Settings size={15} strokeWidth={1.8} /></button>
               </div>
-              <button onClick={() => setMode("put")} className="h-[27px] pl-3 pr-1.5 rounded-full border border-line flex items-center gap-1 text-[14px] whitespace-nowrap">
+              <button onClick={() => setMode("put")} className="h-[27px] pl-3 pr-1.5 rounded-full border border-line flex items-center gap-1 text-[14px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
                 PUT <ChevronRight size={16} strokeWidth={2} />
               </button>
             </>
           ) : (
             <>
               <div className="flex items-center gap-2.5">
-                <button onClick={() => setMenu(!menu)} className="h-[27px] pl-3.5 pr-2.5 rounded-full border border-line flex items-center gap-1.5 text-[14.5px] whitespace-nowrap">
+                <button onClick={() => setMenu(!menu)} className="h-[27px] pl-3.5 pr-2.5 rounded-full border border-line flex items-center gap-1.5 text-[14.5px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
                   {expiry ? expiryText(expiry) : "—"} <ChevronDown size={16} strokeWidth={1.8} />
                 </button>
-                <button aria-label="Option chain settings" onClick={() => setSettings(true)} className="h-[25px] w-[25px] rounded-full border border-line grid place-items-center"><Settings size={15} strokeWidth={1.8} /></button>
+                <button aria-label="Option chain settings" onClick={() => setSettings(true)} className="h-[25px] w-[25px] rounded-full border border-line grid place-items-center transition-colors hover:border-[#cfcfcf]"><Settings size={15} strokeWidth={1.8} /></button>
               </div>
               <button onClick={() => setMode("both")} className="flex-1 min-w-0 flex items-center justify-center gap-2 text-[14px] whitespace-nowrap">
                 SHOWING {mode === "call" ? "CALL" : "PUT"} OPTIONS <X size={18} strokeWidth={1.8} />
@@ -277,7 +283,7 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
               <div className={`absolute top-[46px] z-50 w-[192px] rounded-[18px] bg-white shadow-float p-1.5 animate-fade ${both ? "left-1/2 -translate-x-[38%]" : "left-4"}`}>
                 {expiries.map((e) => (
                   <button key={e} onClick={() => { setExpiry(e); setMenu(false); }}
-                          className={`w-full h-[37px] px-3 rounded-[12px] flex items-center justify-between text-[16px] ${e === expiry ? "bg-[#ececec]" : "active:bg-soft"}`}>
+                          className={`w-full h-[37px] px-3 rounded-[12px] flex items-center justify-between text-[16px] ${e === expiry ? "bg-[#ececec]" : "hover:bg-soft active:bg-soft"}`}>
                     {expiryText(e)}{e === expiry && <Check size={18} strokeWidth={1.8} />}
                   </button>
                 ))}

@@ -55,7 +55,7 @@ function MobileHeader() {
 /* ---------------------------------------------------------------- portfolio strip (live KPIs) */
 function PortfolioStrip({ dash, kpi }: { dash: Dashboard; kpi: LiveKpis }) {
   return (
-    <Link to="/positions" className="mx-4 lg:mx-0 mt-5 card flex items-center gap-4 px-5 py-4 press">
+    <Link to="/positions" className="mx-4 lg:mx-0 mt-5 card flex items-center gap-4 px-5 py-4 press hover:border-[#cfcfcf]">
       <div className="flex-1 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
         <div><div className="text-[12px] lg:text-[13px] text-muted">Virtual capital</div><div className="text-[16px] lg:text-[17px] font-medium"><Flash value={kpi.totalCapital}>{inr(kpi.totalCapital)}</Flash></div></div>
         <div><div className="text-[12px] lg:text-[13px] text-muted">Total P&amp;L{kpi.allLive && dash.open_positions.length ? <span className="ml-1 text-up">●</span> : null}</div>
@@ -116,7 +116,7 @@ function RecentlyViewed() {
           {recent.map((r) => {
             const q = by[r.symbol];
             return (
-              <Link key={r.symbol} to={`/trade?symbol=${r.symbol}&exchange=${r.exchange}`} className="card shrink-0 w-[46vw] max-w-[260px] px-5 py-4 press">
+              <Link key={r.symbol} to={`/trade?symbol=${r.symbol}&exchange=${r.exchange}`} className="card shrink-0 w-[46vw] max-w-[260px] px-5 py-4 press hover:border-[#cfcfcf]">
                 <div className="text-[16px] lg:text-[17px] truncate">{displayName(r.symbol)}</div>
                 <div className="mt-3 flex items-baseline gap-2"><span className="text-[17px] lg:text-[20px] font-medium"><Flash value={q?.ltp}>{q ? price(q.ltp) : "—"}</Flash></span><span className="text-[13px] lg:text-[14px] text-muted">{r.exchange}</span></div>
                 <div className={`mt-1 text-[14px] lg:text-[15px] ${q?.change ? pnlClass(q.change) : "text-muted"}`}>{q?.change ? `${Number(q.change) > 0 ? "+" : ""}${price(q.change)} (${Math.abs(Number(q.pct)).toFixed(2)}%)` : " "}</div>
@@ -196,7 +196,7 @@ function FnoTab() {
       <section className="pt-7 pb-8">
         <div className="flex items-center justify-between px-4 lg:px-0 mb-4">
           <h2 className="h2">Indices</h2>
-          {cur && INDEX_TRADE[cur.key] && <Link to={`/trade?symbol=${INDEX_TRADE[cur.key]}&exchange=NSE`} className="rounded-full border border-line px-4 py-2 text-[14px] lg:text-[15px] press">Option chain</Link>}
+          {cur && INDEX_TRADE[cur.key] && <Link to={`/trade?symbol=${INDEX_TRADE[cur.key]}&exchange=NSE`} className="rounded-full border border-line px-4 py-2 text-[14px] lg:text-[15px] press hover:bg-soft">Option chain</Link>}
         </div>
         <IndicesRow indices={indices} error={error} loaded={loaded} selected={cur?.key} onSelect={setSel} />
       </section>
