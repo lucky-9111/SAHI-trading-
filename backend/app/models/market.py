@@ -29,3 +29,17 @@ class Instrument(Base):
     option_type: Mapped[str | None] = mapped_column(String(2), nullable=True)  # CE / PE
     lot_size: Mapped[int] = mapped_column(default=1)
     tick_size: Mapped[Decimal] = mapped_column(Numeric(10, 4), default=Decimal("0.05"))
+
+
+class OiSnapshot(Base):
+    """Open interest of a futures / options contract, the last value seen on each trading day.
+
+    The broker's quote has the current OI but not the change: the option chain compares it with the previous day's row."""
+
+    __tablename__ = "oi_snapshots"
+    __table_args__ = (UniqueConstraint("exchange", "token", "day"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exchange: Mapped[str] = mapped_column(String(10))
+    token: Mapped[str] = mapped_column(String(20))
+    day: Mapped[date] = mapped_column(Date)
+    oi: Mapped[int] = mapped_column(default=0)

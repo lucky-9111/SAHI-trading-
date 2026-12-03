@@ -10,7 +10,8 @@ import OrderPanel from "../components/OrderPanel";
 import { openSearch } from "../components/search";
 import StrategyContext, { useSymbolContext } from "../components/StrategyContext";
 import { LiveSnapshot, MarketDepth, SimilarStocks, ToolTiles, useSnapshot, type Tile } from "../components/StockSections";
-import { BackBar, Chip, EmptyState, Flash, Sheet, Tabs } from "../components/ui";
+import { BackBar, EmptyState, Flash, Sheet, Tabs } from "../components/ui";
+import OptionChainScreen from "../components/OptionChainScreen";
 import { useAuth } from "../contexts/AuthContext";
 import { ApiError, api } from "../services/api";
 import { changeText, inr, pnlClass, price } from "../utils/format";
@@ -25,40 +26,8 @@ interface Fno {
   lot_size: number; futures: Future[]; option_expiries: string[];
 }
 interface Leg { instrument_id: number; symbol: string; lot_size: number; ltp: string | null; pct: string | null; token?: string; exchange?: string }
-interface ChainRow { strike: string; ce: Leg | null; pe: Leg | null }
-interface Chain { spot: string | null; atm_strike: string | null; lot_size: number; rows: ChainRow[] }
 type Seg = "equity" | "futures" | "options";
 interface Contract { symbol: string; exchange: string; itype: "EQ" | "FUT" | "OPT"; lot: number; token?: string; pct?: string | null; label: string }
-
-const fmtDate = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "2-digit" });
-
-function OptionChain({ chain, selected, onPick }: { chain: Chain; selected: string | null; onPick: (l: Leg, strike: string, kind: "CE" | "PE") => void }) {
-  const cell = (l: Leg | null, strike: string, kind: "CE" | "PE") => (
-    <td className="py-1.5 text-center">
-      {l ? (
-        <button onClick={() => onPick(l, strike, kind)}
-                className={`rounded-xl px-2.5 py-2 w-full press ${selected === l.symbol ? "bg-ink text-white" : "active:bg-soft"}`}>
-          <div className="text-[15px] lg:text-[16px] font-medium">{price(l.ltp)}</div>
-          {l.pct && <div className={`text-[11.5px] lg:text-[12px] ${selected === l.symbol ? "text-white/80" : pnlClass(l.pct)}`}>{Number(l.pct) > 0 ? "+" : ""}{Number(l.pct).toFixed(1)}%</div>}
-        </button>
-      ) : <span className="text-faint">—</span>}
-    </td>
-  );
-  return (
-    <table className="w-full">
-      <thead><tr className="text-[12px] lg:text-[13px] text-muted"><th className="py-2 font-normal">Call</th><th className="py-2 font-normal">Strike</th><th className="py-2 font-normal">Put</th></tr></thead>
-      <tbody>
-        {chain.rows.map((r) => (
-          <tr key={r.strike} className={`border-t border-line ${r.strike === chain.atm_strike ? "bg-soft" : ""}`}>
-            {cell(r.ce, r.strike, "CE")}
-            <td className="py-1.5 text-center text-[15px] lg:text-[16px] font-medium">{price(r.strike)}{r.strike === chain.atm_strike && <div className="text-[10.5px] lg:text-[11px] text-muted font-normal">ATM</div>}</td>
-            {cell(r.pe, r.strike, "PE")}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
 
 /** Desktop: the chart fills most of the screen height; phones use 300 px (the RSI pane and tools sit under it). */
 function useChartHeight(): number {
@@ -92,12 +61,11 @@ export default function TradePage() {
   const [fno, setFno] = useState<Fno | null>(null);
   const [seg, setSeg] = useState<Seg>("equity");
   const [futSym, setFutSym] = useState<string | null>(null);
-  const [expiry, setExpiry] = useState<string | null>(null);
-  const [chain, setChain] = useState<Chain | null>(null);
   const [leg, setLeg] = useState<Leg & { label: string } | null>(null);
   const [fnoError, setFnoError] = useState("");
   const [ctxKey, setCtxKey] = useState(0);
   const [sheet, setSheet] = useState<"BUY" | "SELL" | null>(null);
+  const [deskSide, setDeskSide] = useState<"BUY" | "SELL">("BUY");
   const [saved, setSaved] = useState(false);
   const [futuresOpen, setFuturesOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -151,13 +119,12 @@ export default function TradePage() {
   useEffect(() => {
     if (!symbol) return;
     let stop = false;
-    setFno(null); setFnoError(""); setLeg(null); setChain(null); setFutSym(null); setExpiry(null);
+    setFno(null); setFnoError(""); setLeg(null); setFutSym(null);
     setSeg("equity");
     api<Fno>(`/api/derivatives/${symbol}/expiries`).then((d) => {
       if (stop) return;
       setFno(d);
       setFutSym(d.futures[0]?.symbol ?? null);
-      setExpiry(d.option_expiries[0] ?? null);
     }).catch((e) => { if (!stop && !(e instanceof ApiError && e.status === 404)) setFnoError(e.message); });
     return () => { stop = true; };
   }, [symbol]);
@@ -173,14 +140,6 @@ export default function TradePage() {
     setLeg(null);
   }, [fno, futParam, viewParam, isCommodity]);
 
-  useEffect(() => {
-    if (!symbol || seg !== "options" || !expiry) return;
-    let stop = false;
-    const load = () => api<Chain>(`/api/derivatives/${symbol}/chain?expiry=${expiry}`).then((c) => !stop && setChain(c)).catch((e) => !stop && setFnoError(e.message));
-    load();
-    const t = setInterval(load, 15000);
-    return () => { stop = true; clearInterval(t); };
-  }, [symbol, seg, expiry]);
 
   const fut = fno?.futures.find((f) => f.symbol === futSym);
   const futLive = useLiveTick(fut?.exchange ?? "NFO", fut?.token);
@@ -262,6 +221,34 @@ export default function TradePage() {
     </div>
   );
 
+  const orderSheet = (
+    <Sheet open={!!sheet && !!contract} onClose={() => setSheet(null)} label="Place order">
+      {sheet && panel(sheet, true)}
+    </Sheet>
+  );
+
+  // Option Chain: its own screen (no chart), like the broker app
+  if (seg === "options" && fno) {
+    return (
+      <div className="lg:grid lg:grid-cols-[1fr_360px] lg:gap-5 lg:items-start">
+        <div className="min-w-0">
+          <OptionChainScreen underlying={fno.underlying} title={isIndexU ? displayName(symbol) : symbol} venue={isIndexU ? "Index" : "NSE"}
+                             spot={isStock ? (liveQuote?.ltp != null ? Number(liveQuote.ltp) : null) : fno.spot != null ? Number(fno.spot) : null}
+                             change={isStock && liveQuote?.change != null ? Number(liveQuote.change) : null}
+                             pct={isStock && liveQuote?.pct != null ? Number(liveQuote.pct) : null}
+                             expiries={fno.option_expiries}
+                             onChart={() => nav(stockUrl, { replace: true })} onSearch={() => openSearch()}
+                             onAnalytics={() => { nav(stockUrl, { replace: true }); setTab("analytics"); }}
+                             onTrade={(l, side) => { setLeg(l); setDeskSide(side); if (window.innerWidth < 1024) setSheet(side); }} />
+        </div>
+        <div className="hidden lg:block lg:sticky lg:top-[96px] lg:mt-[64px]">
+          {contract ? panel(deskSide, false) : <div className="card p-6 text-[14px] lg:text-[15px] text-muted">Tap a call or put price, then Buy or Sell.</div>}
+        </div>
+        {orderSheet}
+      </div>
+    );
+  }
+
   return (
     <div className="pb-[calc(84px+env(safe-area-inset-bottom))] lg:pb-0">
       {/* phone header */}
@@ -326,18 +313,6 @@ export default function TradePage() {
             <ToolTiles tiles={tiles} />
           </div>
 
-          {seg === "options" && fno && (
-            <div className="px-4 lg:px-0 pb-4">
-              <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-3">
-                {fno.option_expiries.slice(0, 8).map((e) => <Chip key={e} on={e === expiry} onClick={() => { setExpiry(e); setChain(null); setLeg(null); }}>{fmtDate(e)}</Chip>)}
-              </div>
-              {chain ? <OptionChain chain={chain} selected={leg?.symbol ?? null}
-                                    onPick={(l, strike, kind) => { setLeg({ ...l, label: `${symbol} ${price(strike)} ${kind}` }); if (window.innerWidth < 1024) setSheet("BUY"); }} />
-                : <div className="skeleton h-64 w-full" />}
-              <div className="text-[12px] lg:text-[13px] text-muted pt-3">Tap a price to trade that contract.</div>
-            </div>
-          )}
-
           {snapSym && (
             <div className="border-t-2 border-[#e8e8e8]">
               {!snap?.is_index && !isIndexU && <MarketDepth snap={snap} />}
@@ -375,9 +350,7 @@ export default function TradePage() {
                       spot={isCommodity ? null : isStock && liveQuote?.ltp ? Number(liveQuote.ltp) : fno.spot ? Number(fno.spot) : null}
                       onPick={(f) => { setFuturesOpen(false); window.scrollTo({ top: 0, behavior: "smooth" }); openFuture(f); }} />
       )}
-      <Sheet open={!!sheet && !!contract} onClose={() => setSheet(null)} label="Place order">
-        {sheet && panel(sheet, true)}
-      </Sheet>
+      {orderSheet}
     </div>
   );
 }
