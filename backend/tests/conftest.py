@@ -6,6 +6,9 @@ os.environ["DISABLE_AUTO_SYNC"] = "1"
 os.environ["DISABLE_ENGINE"] = "1"
 os.environ["SECRET_KEY"] = "test-secret-key-for-pytest-only-0123456789"
 os.environ["PAPER_DEPTH_FILLS"] = "0"          # tests that need market depth patch pricing.depth themselves
+# never reach the real broker from a test: the developer's backend/.env may hold real SAHI keys (env vars win over .env)
+for _k in ("SAHI_KEY_ID", "SAHI_SECRET", "SAHI_TOTP_SECRET"):
+    os.environ[_k] = ""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,8 +27,12 @@ def market_clock():
     from app.trading import market_status, pricing
 
     from app.admin import switches
+    from app.market_data import sahi
 
     switches.clear_cache()                # every test starts with a fresh database, so no switch value may be carried over
+    sahi.provider._cache.clear()          # no candle / chain copy may leak from an earlier test
+    sahi.provider._candle_last.clear()
+    sahi.provider.ids_ready = True
     market_status.set_clock(TRADING_TIME)
     pricing._fcache.clear()
     pricing._cache.clear()

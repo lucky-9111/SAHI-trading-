@@ -24,9 +24,10 @@ def tick(ts, ltp, vol=0, token="2885", ex="NSE"):
     return Tick(token, "RELIANCE", ex, ltp, vol, ts, 0.0)
 
 
-def raw(ts, price, vol=0, token="2885", et=1):
-    return {"exchange_type": et, "token": f'"{token}"', "last_traded_price": int(round(price * 100)),
-            "exchange_timestamp": int(ts.timestamp() * 1000), "volume_trade_for_the_day": vol}
+def raw(ts, price, vol=0, token="2885", ex="NSE"):
+    """A SAHI quote tick (paise, epoch ms), as sahiapi decodes it."""
+    return {"instrument_id": int(token), "exchange_segment": ex, "last_trade_price": int(round(price * 100)),
+            "last_trade_time": int(ts.timestamp() * 1000), "volume_today": vol}
 
 
 # ---------------- normalizer ----------------
@@ -42,13 +43,22 @@ def test_normalizer_paise_ist_and_drops():
     assert n(raw(ist(15, 30, 10), 1390), 6.0) is not None                        # the last prints of the close
     assert n(raw(ist(10, 1), 5, token="999"), 7.0) is None                       # unknown token
     assert n({"token": "1"}, 8.0) is None
-    assert n.dropped == {"bad": 1, "price": 1, "duplicate": 1, "session": 2, "unknown": 1}
+    assert n(raw(ist(10, 2), 5, ex="CDS"), 9.0) is None                         # an exchange the feed does not carry
+    assert n.dropped == {"bad": 2, "price": 1, "duplicate": 1, "session": 2, "unknown": 1}
+
+
+def test_normalizer_index_tick_has_no_trade_time():
+    """SAHI sends indices without a last trade time: the tick is stamped with the time it arrived."""
+    n = Normalizer(lambda ex, tok: "NIFTY50")
+    arrived = ist(11, 0, 7).timestamp()
+    t = n({"instrument_id": 10854, "exchange_segment": "NSE", "last_trade_price": 2564850, "last_trade_time": None}, arrived)
+    assert t.ltp == 25648.5 and t.exchange_ts == ist(11, 0, 7) and t.token == "10854"
 
 
 def test_normalizer_mcx_evening_session():
     n = Normalizer(lambda ex, tok: "GOLD")
-    assert n(raw(ist(21, 0), 125000, et=5, token="1"), 1.0) is not None           # NSE would be closed
-    assert n(raw(ist(23, 40), 125000, et=5, token="2"), 1.0) is not None if calendar.mcx_close(dt.date(2026, 11, 27)) == dt.time(23, 55) else True
+    assert n(raw(ist(21, 0), 125000, ex="MCX", token="1"), 1.0) is not None          # NSE would be closed
+    assert n(raw(ist(23, 40), 125000, ex="MCX", token="2"), 1.0) is not None if calendar.mcx_close(dt.date(2026, 11, 27)) == dt.time(23, 55) else True
 
 
 # ---------------- 1-minute candles ----------------

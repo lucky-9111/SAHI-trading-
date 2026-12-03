@@ -4,28 +4,32 @@ from decimal import Decimal
 import pytest
 
 from app.database.session import SessionLocal
-from app.market_data import angel
+from app.market_data import sahi
 from app.market_data.instrument_master import sync_derivatives
 from app.trading import pricing
 from app.trading.charges import FUT_MARGIN_PCT, OPT_SELL_MARGIN_PCT, estimate_charges
+from tests.sahi_fake import install_quotes, paise, quote_row
+from tests.test_instruments import sahi_row
 from tests.test_trading import acct, balance, order, positions, px  # noqa: F401  (shared fixtures)
 
 D = Decimal
+
+
+def _nfo(id, symbol, itype, und="NIFTY", expiry="30-12-2099", strike="-0.01", opt="", lot="75", tick="0.10"):
+    return sahi_row(id, symbol, segment="NFO", instrument_type=itype, series="", underlying_symbol=und, expiry_date=expiry,
+                    strike_price=strike, option_type=opt, lot_size=lot, tick_size=tick)
+
+
+# SAHI scrip master rows (ids double as the tokens the tests look up)
 ROWS = [
-    {"token": "50001", "symbol": "NIFTY30DEC2099FUT", "name": "NIFTY", "expiry": "30DEC2099", "strike": "-1.000000",
-     "lotsize": "75", "instrumenttype": "FUTIDX", "exch_seg": "NFO", "tick_size": "10.000000"},
-    {"token": "50002", "symbol": "NIFTY30DEC209926000CE", "name": "NIFTY", "expiry": "30DEC2099", "strike": "2600000.000000",
-     "lotsize": "75", "instrumenttype": "OPTIDX", "exch_seg": "NFO", "tick_size": "5.000000"},
-    {"token": "50003", "symbol": "NIFTY30DEC209926000PE", "name": "NIFTY", "expiry": "30DEC2099", "strike": "2600000.000000",
-     "lotsize": "75", "instrumenttype": "OPTIDX", "exch_seg": "NFO", "tick_size": "5.000000"},
-    {"token": "50004", "symbol": "NIFTY30DEC209926100CE", "name": "NIFTY", "expiry": "30DEC2099", "strike": "2610000.000000",
-     "lotsize": "75", "instrumenttype": "OPTIDX", "exch_seg": "NFO", "tick_size": "5.000000"},
-    {"token": "50005", "symbol": "RELIANCE30DEC2099FUT", "name": "RELIANCE", "expiry": "30DEC2099", "strike": "-1.000000",
-     "lotsize": "500", "instrumenttype": "FUTSTK", "exch_seg": "NFO", "tick_size": "5.000000"},
-    {"token": "50006", "symbol": "NIFTY01JAN2020FUT", "name": "NIFTY", "expiry": "01JAN2020", "strike": "-1.000000",
-     "lotsize": "75", "instrumenttype": "FUTIDX", "exch_seg": "NFO", "tick_size": "10.000000"},
+    _nfo(50001, "NIFTY30DEC99F", "FUTIDX"),
+    _nfo(50002, "NIFTY30DEC99C26000", "OPTIDX", strike="26000.00", opt="CE", tick="0.05"),
+    _nfo(50003, "NIFTY30DEC99P26000", "OPTIDX", strike="26000.00", opt="PE", tick="0.05"),
+    _nfo(50004, "NIFTY30DEC99C26100", "OPTIDX", strike="26100.00", opt="CE", tick="0.05"),
+    _nfo(50005, "RELIANCE30DEC99F", "FUTSTK", und="RELIANCE", lot="500", tick="0.05"),
+    _nfo(50006, "NIFTY01JAN20F", "FUTIDX", expiry="01-01-2020"),
 ]
-FUT, CE, PE = "NIFTY30DEC2099FUT", "NIFTY30DEC209926000CE", "NIFTY30DEC209926000PE"
+FUT, CE, PE = "NIFTY30DEC99FUT", "NIFTY30DEC9926000CE", "NIFTY30DEC9926000PE"     # our symbols (SAHI's are kept in trading_symbol)
 
 
 @pytest.fixture()
@@ -48,7 +52,8 @@ def test_sync_parses_contracts_and_skips_expired(client, auth, fno):
         ce = db.scalar(select(Instrument).where(Instrument.symbol == CE))
         assert ce.strike == D("26000.00") and ce.option_type == "CE" and ce.underlying == "NIFTY"
         assert ce.expiry == date(2099, 12, 30) and ce.lot_size == 75 and ce.instrument_type == "OPT"
-        assert db.scalar(select(Instrument).where(Instrument.symbol == "NIFTY01JAN2020FUT")) is None
+        assert db.scalar(select(Instrument).where(Instrument.symbol == "NIFTY01JAN20FUT")) is None
+        assert (ce.token, ce.trading_symbol) == ("50002", "NIFTY30DEC99C26000")
         assert sync_derivatives(db, ROWS, today=date(2026, 11, 26)) == 5  # idempotent
 
 
@@ -148,23 +153,43 @@ def test_preview_suggests_whole_lots_and_warns_about_margin(client, auth, fno, p
     assert any("lot size" in e for e in r3["errors"])
 
 
+def _leg(iid, ltp, oi=0, prev_oi=0, iv=None):
+    return {"instrument_id": iid, "last_trade_price": paise(ltp), "prev_close_price": paise(ltp - 10), "volume_today": 7,
+            "open_interest": oi, "prev_open_interest": prev_oi, "implied_volatility": iv, "greeks": None}
+
+
 def test_derivative_expiries_and_chain(client, auth, fno, monkeypatch):  # noqa: F811
     pricing._qcache.clear()
-    feed = {"99926000": 26040.0, "50001": 26050.0, "50002": 210.0, "50003": 190.0, "50004": 160.0}
-
-    def fake(exchange_tokens):
-        return [{"exchange": ex, "symbolToken": t, "ltp": feed[t], "close": feed[t] - 10, "netChange": 10,
-                 "percentChange": 0.1, "tradeVolume": 1} for ex, toks in exchange_tokens.items() for t in toks if t in feed]
-
-    monkeypatch.setattr(angel.provider, "get_market_data", fake)
+    install_quotes(monkeypatch, {"10854": quote_row(26040, 26030), "50001": quote_row(26050, 26040),
+                                 "50002": quote_row(210, 200), "50003": quote_row(190, 180), "50004": quote_row(160, 150)})
     e = client.get("/api/derivatives/NIFTY/expiries", headers=auth).json()
-    assert e["is_index"] and e["lot_size"] == 75 and e["chart_symbol"] == "NIFTY50" and e["spot"] == "26040.0"
-    assert e["futures"][0]["symbol"] == FUT and e["futures"][0]["ltp"] == "26050.0"
+    assert e["is_index"] and e["lot_size"] == 75 and e["chart_symbol"] == "NIFTY50" and e["spot"] == "26040"
+    assert e["futures"][0]["symbol"] == FUT and e["futures"][0]["ltp"] == "26050"
     assert e["option_expiries"] == ["2099-12-30"]
+    # the chain comes from SAHI's option chain (one call: price, OI, previous OI and IV of every leg)
+    asked = []
+
+    def chain(uid, expiry=None):
+        asked.append((uid, expiry))
+        return {"underlying_id": 10854, "last_price": paise(26040), "strikes": [
+            {"strike": paise(26000), "ce": _leg(50002, 211, oi=1170, prev_oi=1000, iv=13.456), "pe": _leg(50003, 191, oi=500)},
+            {"strike": paise(26100), "ce": _leg(50004, 161), "pe": None}]}
+
+    monkeypatch.setattr(sahi.provider, "option_chain", chain)
     c = client.get("/api/derivatives/NIFTY/chain", params={"expiry": "2099-12-30"}, headers=auth).json()
+    assert asked == [("10854", date(2099, 12, 30))]                     # NIFTY's chain is asked by the index's SAHI id
     assert c["atm_strike"] == "26000.00" and [r["strike"] for r in c["rows"]] == ["26000.00", "26100.00"]
-    assert c["rows"][0]["ce"]["symbol"] == CE and c["rows"][0]["pe"]["ltp"] == "190.0"
+    ce = c["rows"][0]["ce"]
+    assert ce["symbol"] == CE and ce["ltp"] == "211" and ce["oi"] == 1170 and ce["oi_pct"] == 17.0 and ce["iv"] == 13.46
+    assert c["rows"][0]["pe"]["ltp"] == "191" and c["rows"][0]["pe"]["oi_pct"] is None   # no previous OI: no change
     assert c["rows"][1]["pe"] is None  # that strike has no PE in the data
+
+    def down(uid, expiry=None):
+        raise sahi.ProviderError("Request failed: timed out")
+
+    monkeypatch.setattr(sahi.provider, "option_chain", down)              # chain unavailable: per-contract quotes instead
+    c = client.get("/api/derivatives/NIFTY/chain", params={"expiry": "2099-12-30"}, headers=auth).json()
+    assert c["rows"][0]["pe"]["ltp"] == "190" and c["rows"][0]["ce"]["iv"] is None
     assert client.get("/api/derivatives/NOSUCH/expiries", headers=auth).status_code == 404
     assert client.get("/api/derivatives/RELIANCE/expiries", headers=auth).json()["futures"][0]["lot_size"] == 500
 
@@ -189,13 +214,8 @@ def test_search_offers_index_underlyings_but_not_contracts(client, auth, fno):
 
 
 def test_futures_carry_open_interest_and_day_change(client, auth, fno, monkeypatch):  # noqa: F811
-    """The futures sheet shows OI and the day's change; OI comes from Angel's FULL quote (opnInterest, may be a float string)."""
+    """The futures sheet shows OI and the day's change, from SAHI's quote (open_interest, prev_close_price in paise)."""
     pricing._qcache.clear()
-
-    def fake(exchange_tokens):
-        return [{"exchange": ex, "symbolToken": t, "ltp": 26050.0, "close": 26000.0, "netChange": 50.0, "percentChange": 0.19,
-                 "tradeVolume": 10, "opnInterest": "31912400.0"} for ex, toks in exchange_tokens.items() for t in toks]
-
-    monkeypatch.setattr(angel.provider, "get_market_data", fake)
+    install_quotes(monkeypatch, {"50001": quote_row(26050, 26000, volume=10, oi=31912400), "10854": quote_row(26040)})
     f = client.get("/api/derivatives/NIFTY/expiries", headers=auth).json()["futures"][0]
-    assert f["oi"] == 31912400 and f["change"] == "50.0" and f["prev_close"] == "26000.0" and f["expiry"] == "2099-12-30"
+    assert f["oi"] == 31912400 and f["change"] == "50" and f["prev_close"] == "26000" and f["expiry"] == "2099-12-30"

@@ -245,7 +245,7 @@ def test_announcements_reach_every_user(client, team):
 def test_health_selftests_info_roles_logs(client, team):
     h = client.get("/api/dev/health", headers=team["owner"]).json()
     keys = {c["key"] for c in h["checks"]}
-    assert {"api", "database", "feed", "angel", "worker", "users", "audit", "selftest", "switches"} <= keys
+    assert {"api", "database", "feed", "broker", "worker", "users", "audit", "selftest", "switches"} <= keys
     assert h["selftests"]["failed"] == 0, h["selftests"]
     assert next(c for c in h["checks"] if c["key"] == "audit")["status"] == "ok"
     s = client.post("/api/dev/selftest", headers=team["owner"]).json()
@@ -264,22 +264,31 @@ def test_health_selftests_info_roles_logs(client, team):
     logbuffer.reset()
 
 
-def test_angel_calls_are_measured(client, team, monkeypatch):
-    from app.market_data import angel
+def test_broker_calls_are_measured(client, team, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    from app.market_data import sahi
     from app.market_data.provider import ProviderError
 
-    p = angel.AngelProvider(client_factory=None)
-    monkeypatch.setattr(p, "_request_once", lambda call, name="other": {"status": True, "data": {"ltp": 101.5}})
-    assert p.get_ltp("NSE", "X", "1") == D("101.5")
+    monkeypatch.setattr(sahi, "get_settings", lambda: SimpleNamespace(sahi_key_id="k", sahi_secret="sahi_sk_x",
+                                                                      sahi_totp_secret="JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"))
+    monkeypatch.setattr(sahi, "GAPS", {})
+    answers = [(200, {"data": {"1": {"last_trade_price": 10150}}}), (500, {"error": {"code": "INTERNAL", "message": "down"}})]
 
-    def boom(call, name="other"):
-        raise ProviderError("down")
-    monkeypatch.setattr(p, "_request_once", boom)
+    def transport(method, url, body, headers):
+        if "apikeys/token" in url:
+            return 200, {}, json.dumps({"access_token": "t", "expires_at": "2099-01-01T06:00:00+05:30"}).encode()
+        status, payload = answers.pop(0)
+        return status, {}, json.dumps(payload).encode()
+
+    p = sahi.SahiProvider(transport=transport)
+    assert p.get_ltp("NSE", "1") == D("101.5")
     with pytest.raises(ProviderError):
-        p.get_ltp("NSE", "X", "1")
-    a = client.get("/api/dev/angel", headers=team["owner"]).json()
+        p.get_ltp("NSE", "1")
+    a = client.get("/api/dev/broker", headers=team["owner"]).json()
     ltp = next(e for e in a["endpoints"] if e["endpoint"] == "ltp")
-    assert ltp["count"] >= 2 and ltp["errors"] >= 1 and ltp["last_error"] == "down"
+    assert ltp["count"] >= 2 and ltp["errors"] >= 1 and "down" in ltp["last_error"] and ltp["api"] == "GET /v1/marketdata/ltp"
 
 
 def test_overview_counts(client, team):

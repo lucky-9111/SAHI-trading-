@@ -11,8 +11,8 @@ describe("useCandles", () => {
   it("retries a rate-limited load until the chart arrives", async () => {
     vi.useFakeTimers();
     const fetch = vi.spyOn(globalThis, "fetch")
-      .mockImplementationOnce(() => reply(429, { detail: "Angel One rate limit hit, retry in a few seconds" }))
-      .mockImplementationOnce(() => reply(429, { detail: "Angel One rate limit hit, retry in a few seconds" }))
+      .mockImplementationOnce(() => reply(429, { detail: "SAHI rate limit hit, retry in a few seconds" }))
+      .mockImplementationOnce(() => reply(429, { detail: "SAHI rate limit hit, retry in a few seconds" }))
       .mockImplementationOnce(() => reply(200, { candles: [1, 2, 3] }));
     const { result } = renderHook(() => useCandles<{ candles: number[] }>("LALPATHLAB", "NSE", "1w"));
     await flush();

@@ -26,13 +26,11 @@ from app.live.core import Bus, Clock, LatestPriceStore
 from app.live.receiver import Receiver
 from app.live.strategy import StrategyRunner, place_signal
 from app.live.tick import Normalizer, Tick
+from app.market_data.indices import INDEX_TOKENS     # index ids are not in the instrument table
 
 log = logging.getLogger("live")
 UTC, IST = calendar.UTC, calendar.IST
 
-# index tokens are not in the instrument table; the REST API already knows them
-INDEX_TOKENS = {("NSE", "99926000"): "NIFTY50", ("NSE", "99926009"): "BANKNIFTY", ("BSE", "99919000"): "SENSEX",
-                ("NSE", "99926037"): "FINNIFTY", ("NSE", "99926074"): "MIDCPNIFTY"}
 INTEREST_TTL_S = 120.0
 BACKFILL_MAX_TOKENS = 30
 
@@ -73,12 +71,12 @@ class Pipeline:
         self.ticks_in = 0
         self.receiver: Receiver | None = None
         if mode == "live":
-            from app.market_data.angel import AngelProvider
+            from app.market_data.sahi import SahiProvider
 
-            if receiver_factory is not None or AngelProvider.configured():
+            if receiver_factory is not None or SahiProvider.configured():
                 self.receiver = (receiver_factory or Receiver)(self._from_thread, self._reconnected)
             else:
-                log.warning("Angel One credentials are not set: the live feed is off")
+                log.warning("SAHI API keys are not set: the live feed is off")
 
     # ------------------------------------------------------------------ ingestion
     def symbol_of(self, exchange: str, token: str) -> str | None:
@@ -175,6 +173,11 @@ class Pipeline:
         if self.receiver:
             w = await asyncio.to_thread(self.wanted)
             self.receiver.set_wanted(w)
+
+    def refresh_subscriptions(self) -> None:
+        """Thread-safe: recompute the wanted tokens and apply them (after the instrument master changed the ids)."""
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(lambda: self._spawn(self.sync_subscriptions()))
 
     # ------------------------------------------------------------------ consumers
     async def _normalize_loop(self) -> None:
@@ -335,9 +338,9 @@ class Pipeline:
             await asyncio.to_thread(self._refresh_master)
         if n.time() >= dt.time(8, 50) and self._last["daily"] < day + "b":
             self._last["daily"] = day + "b"
-            from app.market_data import angel
+            from app.market_data import sahi
 
-            angel.provider.refresh()
+            sahi.provider.refresh()
             log.info("broker session refreshed before the open")
 
     def _refresh_master(self) -> None:

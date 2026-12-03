@@ -134,7 +134,7 @@ jobs:
       - name: No secrets in the bundle
         run: |
           # the browser bundle must never contain server-side configuration
-          if grep -rEl 'ANGEL_(API_KEY|PASSWORD|TOTP_SECRET|CLIENT_CODE)|SECRET_KEY|BEGIN [A-Z ]*PRIVATE KEY' dist; then
+          if grep -rEl 'SAHI_(KEY_ID|SECRET|TOTP_SECRET)|sahi_sk_[A-Za-z0-9]{8,}|SECRET_KEY|BEGIN [A-Z ]*PRIVATE KEY' dist; then
             echo "::error::server-side secret names found in frontend/dist"; exit 1
           fi
 

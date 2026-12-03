@@ -13,8 +13,8 @@ if [[ -n $bad_names ]]; then
   fail=1
 fi
 
-# Content patterns: private key blocks, AWS access keys, GitHub tokens. Prints file:line only, never the match.
-patterns='-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}'
+# Content patterns: private key blocks, AWS access keys, GitHub tokens, SAHI API secrets. Prints file:line only, never the match.
+patterns='-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|sahi_sk_[A-Za-z0-9_-]{16,}'
 set +e
 raw=$(git grep -nIE -e "$patterns" -- . ':(exclude)deploy/ci/check-repo-hygiene.sh')
 rc=$?

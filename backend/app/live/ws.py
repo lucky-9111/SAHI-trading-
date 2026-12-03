@@ -17,7 +17,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.core.security import decode_access_token
 from app.live import runtime
-from app.live.tick import TYPE_BY_EXCHANGE
+from app.live.tick import FEED_EXCHANGES
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -95,7 +95,7 @@ manager = Manager()
 
 def _valid(sym: str) -> bool:
     ex, _, tok = sym.partition(":")
-    return ex in TYPE_BY_EXCHANGE and tok.isalnum()
+    return ex in FEED_EXCHANGES and tok.isdigit()
 
 
 @router.websocket("/ws/ticks")

@@ -32,9 +32,9 @@ def make_sample(path: str) -> None:
             for sec, px in ((2, 100 + m * 0.1), (20, 101 + m * 0.1), (40, 99.5 + m * 0.1), (58, 100.4 + m * 0.1)):
                 cum += 25
                 ts = t0 + dt.timedelta(minutes=m, seconds=sec)
-                f.write(json.dumps({"subscription_mode": 2, "exchange_type": 1, "token": '"2885"', "last_traded_price": int(px * 100),
-                                    "exchange_timestamp": int(ts.timestamp() * 1000), "volume_trade_for_the_day": cum}) + "\n")
-    print(f"wrote {path} (30 minutes of RELIANCE, token 2885)")
+                f.write(json.dumps({"instrument_id": 12027, "exchange_segment": "NSE", "last_trade_price": int(px * 100),
+                                    "last_trade_time": int(ts.timestamp() * 1000), "volume_today": cum}) + "\n")
+    print(f"wrote {path} (30 minutes of RELIANCE, SAHI id 12027)")
 
 
 async def main(a) -> None:
@@ -47,7 +47,7 @@ async def main(a) -> None:
     q = pl.bus.subscribe("candle")
     await pl.start()
     if not a.db:
-        pl.index.setdefault("NSE:2885", (None, "RELIANCE"))
+        pl.index.setdefault("NSE:12027", (None, "RELIANCE"))
     summary = await replay.play(pl, a.file, a.speed)
     while not q.empty():
         got.append(q.get_nowait())

@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import current_user
 from app.api.market import INDEX_BY_KEY, quote_dict
 from app.database.session import get_db
-from app.market_data import oi
+from app.market_data import sahi
+from app.market_data.provider import ProviderError
 from app.models import User
 from app.models.market import Instrument
 from app.trading import pricing
@@ -60,6 +61,48 @@ def atm_reference(db: Session, underlying: str, expiry: date, spot: Decimal | No
         if q is not None and q.ltp > 0:
             return q.ltp
     return spot
+
+
+def underlying_spec(db: Session, underlying: str) -> tuple[str, str] | None:
+    """(exchange, SAHI id) of an F&O underlying: its index, or its NSE stock. None for commodities."""
+    if underlying in INDEX_UNDERLYINGS:
+        _name, ex, tok = INDEX_BY_KEY[INDEX_UNDERLYINGS[underlying]]
+        return ex, tok
+    eq = db.scalar(select(Instrument).where(Instrument.exchange == "NSE", Instrument.symbol == underlying, Instrument.instrument_type == "EQ"))
+    return (eq.exchange, eq.token) if eq else None
+
+
+def option_quotes(db: Session, underlying: str, expiry: date, contracts: list[Instrument]) -> tuple[dict, dict]:
+    """(quotes, implied volatilities) of these option contracts, keyed (exchange, token). One call to SAHI's option chain gives every
+    leg's price, OI, previous OI and IV; per-contract quotes (no IV) are the fallback when the chain is unavailable."""
+    spec = underlying_spec(db, underlying)
+    if spec is not None:
+        try:
+            ch = sahi.provider.option_chain(spec[1], expiry)
+            by_tok = {str(c.token): c for c in contracts}
+            quotes, ivs = {}, {}
+            for row in ch.get("strikes") or []:
+                for side in ("ce", "pe"):
+                    leg = row.get(side) or {}
+                    c = by_tok.get(str(leg.get("instrument_id")))
+                    if c is None:
+                        continue
+                    quotes[(c.exchange, c.token)] = pricing.quote_from_row(c.exchange, c.token, leg)
+                    iv = leg.get("implied_volatility")
+                    ivs[(c.exchange, c.token)] = round(float(iv), 2) if iv else None
+            if quotes:
+                return quotes, ivs
+        except ProviderError:
+            pass
+    try:
+        return pricing.get_quotes([(c.exchange, c.token) for c in contracts]), {}
+    except pricing.PriceUnavailable:
+        return {}, {}
+
+
+def oi_change_pct(q) -> float | None:
+    """Day-on-day change of open interest in %, from the previous session's OI the broker reports."""
+    return round((q.oi - q.prev_oi) / q.prev_oi * 100, 2) if q is not None and q.prev_oi else None
 
 
 def _contracts(db: Session, underlying: str, itype: str, exchange: str | None = None) -> list[Instrument]:
@@ -115,13 +158,7 @@ def chain(underlying: str, expiry: date = Query(...), _: User = Depends(current_
     else:
         window = strikes[:2 * CHAIN_WINDOW + 1]
     shown = [c for c in contracts if c.strike in window]
-    quotes = {}
-    try:
-        quotes = pricing.get_quotes([(c.exchange, c.token) for c in shown])
-    except pricing.PriceUnavailable:
-        pass
-
-    oi_chg = oi.record_and_change(db, [(c.exchange, c.token, q.oi) for c in shown if (q := quotes.get((c.exchange, c.token)))])
+    quotes, ivs = option_quotes(db, u, expiry, shown)
 
     def leg(c: Instrument | None):
         if c is None:
@@ -130,7 +167,8 @@ def chain(underlying: str, expiry: date = Query(...), _: User = Depends(current_
         return {"instrument_id": c.id, "symbol": c.symbol, "lot_size": c.lot_size, "token": c.token, "exchange": c.exchange,
                 "ltp": str(q.ltp) if q else None, "pct": str(q.pct) if q else None,
                 "prev_close": str(q.prev_close) if q else None, "change": str(q.change) if q else None,
-                "oi": q.oi if q else None, "volume": q.volume if q else None, "oi_pct": oi_chg.get((c.exchange, c.token)) if q else None}
+                "oi": q.oi if q else None, "volume": q.volume if q else None, "oi_pct": oi_change_pct(q),
+                "iv": ivs.get((c.exchange, c.token))}
 
     by = {(c.strike, c.option_type): c for c in shown}
     return {"underlying": u, "expiry": expiry.isoformat(), "spot": spot["ltp"], "atm_strike": str(atm) if atm else None,

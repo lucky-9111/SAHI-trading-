@@ -46,7 +46,10 @@ def _checks():
     yield "engine.depth_vwap", lambda: engine._match("BUY", 50, D("1000"), None, (), ((D("1000"), 30), (D("1000.5"), 20))), (50, D("1000.20"))
     yield "engine.limit_never_worse", lambda: engine._match("BUY", 10, D("990"), D("990"), (), ((D("991"), 100),)), (0, None)
     yield "engine.slippage_adverse", lambda: (engine.slip("BUY", D("100"), D("1")), engine.slip("SELL", D("100"), D("1"))), (D("101.00"), D("99.00"))
-    yield "pricing.trade_time_ist", lambda: pricing.trade_time({"exchTradeTime": "27-Nov-2026 09:29:58"}).isoformat(), "2026-11-27T03:59:58+00:00"
+    # SAHI sends the last trade time as epoch ms (09:29:58 IST on 27 Nov 2026) and prices as integer paise
+    yield "pricing.trade_time_utc", lambda: pricing.trade_time({"last_trade_time": 1795751998000}).isoformat(), "2026-11-27T03:59:58+00:00"
+    yield "pricing.paise_to_rupees", lambda: (lambda q: (q.ltp, q.change, q.pct))(pricing.quote_from_row(
+        "NSE", "12027", {"last_trade_price": 139620, "prev_close_price": 137390})), (D("1396.2"), D("22.3"), D("1.62"))
     yield "notify.indian_grouping", lambda: notify.money(D("1234567.8")), "₹12,34,567.80"
     yield "logs.secrets_masked", lambda: logbuffer.mask('password=hunter2 Authorization: Bearer abc.def.ghi'), "password=*** Authorization: Bearer ***"
 
@@ -88,7 +91,7 @@ def _db_path() -> Path | None:
 
 def health() -> dict:
     from app.live import runtime
-    from app.market_data import angel
+    from app.market_data import sahi
     from app.trading import market_status
 
     checks: list[dict] = []
@@ -125,12 +128,12 @@ def health() -> dict:
             add("feed", "Market feed (WebSocket)", st, f"{fs['state']}, {tokens} tokens" + (f", last tick {age}s ago" if age is not None else "")
                 + ("" if nse_open else " (market closed)"))
 
-        a = metrics.angel_summary(3600)
-        if not angel.AngelProvider.configured():
-            add("angel", "Angel One REST", "fail", "credentials are not set in backend/.env")
+        a = metrics.broker_summary(3600)
+        if not sahi.SahiProvider.configured():
+            add("broker", "SAHI API (market data)", "fail", "SAHI API keys are not set in backend/.env")
         else:
             bad = a["errors"] + a["rate_limited"]
-            add("angel", "Angel One REST", "ok" if not bad or bad / max(a["calls"], 1) < 0.05 else "warn",
+            add("broker", "SAHI API (market data)", "ok" if not bad or bad / max(a["calls"], 1) < 0.05 else "warn",
                 f"{a['calls']} calls in the last hour, {a['errors']} errors, {a['rate_limited']} rate limited")
 
         wa = metrics.beat_age("execution_worker")
@@ -182,13 +185,13 @@ def info() -> dict:
                 backups.append({"file": str(f.relative_to(p.parent.parent)), "mb": round(f.stat().st_size / 1e6, 2),
                                 "at": dt.datetime.fromtimestamp(f.stat().st_mtime, dt.timezone.utc).isoformat()})
     backups.sort(key=lambda b: b["at"], reverse=True)
-    from app.market_data.angel import AngelProvider
+    from app.market_data.sahi import SahiProvider
 
     checks = [
         {"name": "SECRET_KEY", "ok": len(s.secret_key) >= 32 and s.secret_key not in ("CHANGE_ME_IN_ENV",),
          "detail": "signs every sign-in token; use a random string of 32+ characters" if len(s.secret_key) < 32 else "long enough"},
         {"name": "ENVIRONMENT", "ok": s.is_production, "detail": "production turns on the strict start-up checks" if not s.is_production else "production"},
-        {"name": "Angel One credentials", "ok": AngelProvider.configured(), "detail": "needed for live data"},
+        {"name": "SAHI API keys", "ok": SahiProvider.configured(), "detail": "SAHI_KEY_ID / SAHI_SECRET / SAHI_TOTP_SECRET, needed for live data"},
         {"name": "CORS_ORIGINS", "ok": "*" not in s.cors_list, "detail": ", ".join(s.cors_list) or "-"},
         {"name": "TRUSTED_HOSTS", "ok": s.trusted_host_list != ["*"], "detail": ", ".join(s.trusted_host_list)},
         {"name": "Backups", "ok": bool(backups), "detail": f"{len(backups)} backup file(s) next to the database" if backups else "no backup-*.db found"},

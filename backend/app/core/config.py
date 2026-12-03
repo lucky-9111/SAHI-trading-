@@ -27,14 +27,13 @@ class Settings(BaseSettings):
     paper_depth_fills: bool = True
     # intraday positions are squared off this many minutes before the exchange's session end (0 = at the end)
     intraday_squareoff_minutes_before_close: int = 0
-    # "live" = Angel websocket, "replay" = ticks from a recorded file (see scripts/replay.py), "off" = no pipeline
+    # "live" = SAHI tick stream, "replay" = ticks from a recorded file (see scripts/replay.py), "off" = no pipeline
     feed_mode: str = "live"
 
-    # Angel One SmartAPI (read from env only; never sent to the frontend)
-    angel_api_key: str = ""
-    angel_client_code: str = ""
-    angel_password: str = ""
-    angel_totp_secret: str = ""
+    # SAHI Trade API (docs.sahi.com): a TOTP API key with "Market data" access. Read from env only; never sent to the frontend.
+    sahi_key_id: str = ""
+    sahi_secret: str = ""
+    sahi_totp_secret: str = ""          # the "Setup key" shown with the QR code when the key was created
 
     @property
     def cors_list(self) -> list[str]:

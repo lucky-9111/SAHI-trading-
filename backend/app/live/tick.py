@@ -1,4 +1,5 @@
-"""The one tick shape every stage uses, and the normalizer that makes it from a raw SmartWebSocketV2 message."""
+"""The one tick shape every stage uses, and the normalizer that makes it from a raw SAHI tick (a quote tick of the SAHI stream, or a
+polled quote for MCX, which the stream does not carry)."""
 from __future__ import annotations
 
 import datetime as dt
@@ -10,8 +11,9 @@ from app.live import calendar
 IST = calendar.IST
 UTC = calendar.UTC
 
-EXCHANGE_BY_TYPE = {1: "NSE", 2: "NFO", 3: "BSE", 4: "BFO", 5: "MCX"}
-TYPE_BY_EXCHANGE = {v: k for k, v in EXCHANGE_BY_TYPE.items()}
+STREAM_EXCHANGES = frozenset({"NSE", "NFO", "BSE", "BFO"})   # SAHI's tick stream
+POLLED_EXCHANGES = frozenset({"MCX"})                       # quoted over REST only: the receiver polls them
+FEED_EXCHANGES = STREAM_EXCHANGES | POLLED_EXCHANGES
 GRACE_AFTER_CLOSE_S = 30.0       # the last prints of a session carry a timestamp a few seconds after the close
 
 
@@ -47,17 +49,17 @@ class Normalizer:
 
     def __call__(self, raw: dict, received_ts: float) -> Tick | None:
         try:
-            ex = EXCHANGE_BY_TYPE.get(raw["exchange_type"])
-            token = str(raw["token"]).strip('"')
-            paise = raw["last_traded_price"]
-            ms = raw["exchange_timestamp"]
-        except (KeyError, TypeError):
+            ex = str(raw["exchange_segment"]).upper()
+            token = str(raw["instrument_id"])
+            paise = float(raw["last_trade_price"])
+        except (KeyError, TypeError, ValueError):
             self.dropped["bad"] += 1
             return None
-        if ex is None or not ms:
+        if ex not in FEED_EXCHANGES:
             self.dropped["bad"] += 1
             return None
-        ltp = paise / 100.0                                   # Angel sends paise
+        ms = raw.get("last_trade_time") or int(received_ts * 1000)   # indices carry no trade time: their tick is "now"
+        ltp = paise / 100.0                                   # SAHI sends paise
         if ltp <= 0:
             self.dropped["price"] += 1
             return None
@@ -69,7 +71,7 @@ class Normalizer:
         if self.check_session and not calendar.is_open(ex, ts, GRACE_AFTER_CLOSE_S):
             self.dropped["session"] += 1
             return None
-        vol = int(raw.get("volume_trade_for_the_day") or 0)
+        vol = int(raw.get("volume_today") or 0)
         sig = (ltp, ms, vol)
         key = f"{ex}:{token}"
         if self._last.get(key) == sig:

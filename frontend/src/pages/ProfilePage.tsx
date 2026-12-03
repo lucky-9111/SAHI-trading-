@@ -95,7 +95,7 @@ export default function ProfilePage() {
         {(user?.role === "admin" || user?.role === "developer") && !user.read_only && (
           <Group>
             <Item to="/admin" Icon={Users} title="Admin console" sub="Users, audit log, announcements, market calendar" />
-            {user.role === "developer" && <Item to="/dev" Icon={Shield} title="Developer console" sub="System health, Angel One API, switches, logs" />}
+            {user.role === "developer" && <Item to="/dev" Icon={Shield} title="Developer console" sub="System health, SAHI API, switches, logs" />}
           </Group>)}
         <ChangePassword />
         <Group>

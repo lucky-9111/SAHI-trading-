@@ -5,7 +5,7 @@ This document records what existed **before** the CI/CD work, the risks found, a
 
 ## 1. What the application is
 
-A paper-trading web app (virtual money only). It reads market data from Angel One but **never places broker
+A paper-trading web app (virtual money only). It reads market data from the SAHI Trade API but **never places broker
 orders**: every order goes through the in-house paper engine (`backend/app/trading/engine.py`). There is no call to a
 broker order API anywhere in the code.
 
@@ -15,7 +15,7 @@ broker order API anywhere in the code.
 | Frontend | React 19 + TypeScript 7 + Vite 8, Tailwind 3, lightweight-charts 5 (`frontend/`) |
 | Database | SQLite, WAL mode (`backend/app/database/session.py`) |
 | Auth | Email + password (bcrypt), JWT (HS256, 12 h) sent as a Bearer header; stored in the browser's localStorage |
-| Market data | Angel One SmartAPI: REST (quotes, candles) and SmartWebSocketV2 (live ticks); public scrip-master JSON |
+| Market data | SAHI Trade API: REST (quotes, candles with OI, option chain) and the protobuf tick stream (sahiapi SahiFeed); public scrip-master CSV |
 | Real-time | Browser WebSocket `/ws/ticks?token=<jwt>` (`backend/app/live/ws.py`) |
 | Tests | pytest (117 backend tests at audit time), vitest (13 frontend tests) |
 
@@ -25,7 +25,7 @@ This is the most important fact for deployment. When the backend starts (`lifesp
 
 1. **Price loop** (`app/trading/poller.py`): a thread that, every 5 s, fills limit orders, triggers stop-loss and
    targets, expires day orders and settles expiring positions.
-2. **Live pipeline** (`app/live/pipeline.py`): Angel One websocket receiver thread → tick normaliser → candle builder
+2. **Live pipeline** (`app/live/pipeline.py`): SAHI tick-stream receiver thread → tick normaliser → candle builder
    → paper engine on ticks → push to browsers. Daily jobs (intraday square-off) are run from here.
 3. **Instrument master sync** when the instruments table is empty.
 
@@ -45,7 +45,7 @@ Consequences:
 | `CORS_ORIGINS` | Allowed browser origins |
 | `ACCESS_TOKEN_MINUTES`, `DEFAULT_CAPITAL`, `PAPER_SLIPPAGE_PCT`, `INTRADAY_SQUAREOFF_MINUTES_BEFORE_CLOSE` | App behaviour |
 | `FEED_MODE` | `live` / `replay` / `off` |
-| `ANGEL_API_KEY`, `ANGEL_CLIENT_CODE`, `ANGEL_PASSWORD`, `ANGEL_TOTP_SECRET` | Broker market-data login |
+| `SAHI_KEY_ID`, `SAHI_SECRET`, `SAHI_TOTP_SECRET` | SAHI market-data API key (TOTP) |
 | `DISABLE_AUTO_SYNC`, `DISABLE_ENGINE`, `FEED_MAX_TOKENS`, `FEED_STALL_SECONDS`, `RECORD_TICKS`, `REPLAY_FILE`, `REPLAY_SPEED` | Tests / tooling |
 | *(added by this work)* `ENVIRONMENT`, `TRUSTED_HOSTS` | Production guard, Host-header allow-list |
 
@@ -76,7 +76,7 @@ Consequences:
 | Host header | Any Host accepted | Host-header attacks / cache poisoning |
 | Line endings | Git `core.autocrlf=true` on the developer PC | Shell scripts copied from Windows would break on Linux |
 
-Things that were already right: the frontend contains no secrets (Angel keys stay on the server), passwords are
+Things that were already right: the frontend contains no secrets (SAHI keys stay on the server), passwords are
 bcrypt-hashed, every API route checks account ownership, the backend listens on 127.0.0.1 only, WAL mode is on, and
 trading state survives restarts.
 

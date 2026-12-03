@@ -58,11 +58,11 @@ Fetcher = Callable[[str, str, dt.datetime, dt.datetime], list[list]]
 
 
 def broker_fetcher(exchange: str, token: str, start: dt.datetime, end: dt.datetime) -> list[list]:
-    from app.market_data import angel
+    from app.market_data import sahi
     from app.market_data.provider import NoData
 
     try:
-        return angel.provider.get_candles(exchange, token, "ONE_MINUTE", start, end)
+        return sahi.provider.get_candles(exchange, token, "1m", start, end)
     except NoData:
         return []
 

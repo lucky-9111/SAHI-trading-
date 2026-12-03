@@ -29,22 +29,24 @@ def ist(h, m, s=0, day=DAY):
     return dt.datetime(*day, h, m, s, tzinfo=IST)
 
 
-def raw(ts, price, vol=0, token="2885", et=1):
-    return {"subscription_mode": 2, "exchange_type": et, "token": f'"{token}"', "last_traded_price": int(round(price * 100)),
-            "exchange_timestamp": int(ts.timestamp() * 1000), "volume_trade_for_the_day": vol}
+def raw(ts, price, vol=0, token="2885", ex="NSE"):
+    """A quote tick as SAHI's stream delivers it (sahiapi decodes the protobuf into this dict; prices in paise, time in epoch ms)."""
+    return {"instrument_id": int(token), "exchange_segment": ex, "instrument_type": "STOCK", "last_trade_price": int(round(price * 100)),
+            "last_trade_time": int(ts.timestamp() * 1000), "volume_today": vol}
 
 
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
-    from app.market_data import angel
+    from app.market_data import sahi
     from app.market_data.provider import ProviderError
 
     def no_broker(*a, **k):
         raise ProviderError("no broker in tests")
 
-    monkeypatch.setattr(angel.AngelProvider, "configured", staticmethod(lambda: False))   # a developer's real .env must never be used here
-    monkeypatch.setattr(angel.provider, "get_ltp", no_broker)
-    monkeypatch.setattr(angel.provider, "get_candles", no_broker)
+    monkeypatch.setattr(sahi.SahiProvider, "configured", staticmethod(lambda: False))   # a developer's real .env must never be used here
+    monkeypatch.setattr(sahi.provider, "get_ltp", no_broker)
+    monkeypatch.setattr(sahi.provider, "get_candles", no_broker)
+    monkeypatch.setattr(sahi.provider, "quotes", no_broker)
     calendar.override({})
     pricing._cache.clear()
     runtime.store._ticks.clear(); runtime.store._at.clear()
@@ -134,7 +136,7 @@ def test_gap_is_backfilled_without_duplicates_or_holes(world):
     t1, _ = make_session_ticks(15, 5)                         # 09:15-09:19 live
     t2, _ = make_session_ticks(25, 3)                         # 09:25-09:27 live ... the feed was down 09:20-09:24
     for r in t2:
-        r["volume_trade_for_the_day"] += 1000
+        r["volume_today"] += 1000
     broker = []                                               # what the historical API holds: every minute 09:15..09:27, tz-suffixed
     for i in range(13):
         t = ist(9, 15 + i)
@@ -186,30 +188,38 @@ def test_backfill_skips_when_nothing_is_missing(world):
 
 
 # ======================================================================= receiver: reconnect + heartbeat
-class FakeSws:
-    """The slice of SmartWebSocketV2 the receiver uses; `connect()` blocks until the socket is closed, like the real one."""
+class FakeFeed:
+    """The slice of sahiapi's SahiFeed the receiver uses; `consume()` blocks until `stop()` (or raises a fatal close), like the real one."""
     instances: list = []
 
     def __init__(self):
-        self.subscribed, self.unsubscribed, self.closed = [], [], threading.Event()
-        self.on_open = self.on_data = self.on_error = self.on_close = None
-        self.ready = threading.Event()
-        FakeSws.instances.append(self)
+        self.subscribed, self.unsubscribed = [], []
+        self.cb = None
+        self.consuming = threading.Event()
+        self._done = threading.Event()
+        self._fatal: Exception | None = None
+        FakeFeed.instances.append(self)
 
-    def subscribe(self, cid, mode, token_list):
-        self.subscribed.append((mode, token_list))
+    def subscribe_quote(self, ids, cb=None):
+        self.subscribed.append(list(ids))
+        self.cb = cb or self.cb
 
-    def unsubscribe(self, cid, mode, token_list):
-        self.unsubscribed.append(token_list)
+    def unsubscribe(self, ids):
+        self.unsubscribed.append(list(ids))
 
-    def connect(self):
-        self.on_open(None)
-        self.ready.set()
-        self.closed.wait()
-        self._on_close()
+    def consume(self):
+        self.consuming.set()
+        self._done.wait()
+        if self._fatal:
+            raise self._fatal
 
-    def close_connection(self):
-        self.closed.set()
+    def stop(self):
+        self._done.set()
+
+    def fail(self, exc: Exception):
+        """A fatal close (an expired token, say): consume() raises."""
+        self._fatal = exc
+        self._done.set()
 
 
 def wait_for(cond, timeout=5.0):
@@ -224,45 +234,80 @@ def wait_for(cond, timeout=5.0):
 def test_receiver_reconnects_and_resubscribes_everything(monkeypatch):
     import app.live.receiver as rcv
     monkeypatch.setattr(rcv, "BACKOFF", (0.01, 0.01))
-    FakeSws.instances = []
+    FakeFeed.instances = []
     got, reconnected = [], []
-    r = Receiver(got.append, reconnected.append, client_factory=FakeSws, stall_s=999)
-    r.set_wanted({("NSE", "2885"), ("MCX", "495213")})
+    r = Receiver(got.append, reconnected.append, feed_factory=FakeFeed, quotes=lambda ids: {}, stall_s=999)
+    r.set_wanted({("NSE", "2885"), ("NFO", "50002"), ("MCX", "495213"), ("NSE", "ABC")})
     r.start()
-    assert wait_for(lambda: FakeSws.instances and FakeSws.instances[0].ready.is_set())
-    s1 = FakeSws.instances[0]
-    assert wait_for(lambda: s1.subscribed)
-    modes = {m for m, _ in s1.subscribed}
-    assert modes == {2}                                                              # QUOTE mode
-    groups = {g["exchangeType"]: g["tokens"] for _, tl in s1.subscribed for g in tl}
-    assert groups == {1: ["2885"], 5: ["495213"]}                                    # grouped by exchange: NSE_CM=1, MCX_FO=5
-    s1.on_data(None, {"token": "1"})
-    assert got == [{"token": "1"}] and r.status()["messages"] == 1
-    s1.close_connection()                                                            # kill the socket mid-session
-    assert wait_for(lambda: len(FakeSws.instances) == 2 and FakeSws.instances[1].ready.is_set())
-    s2 = FakeSws.instances[1]
-    assert wait_for(lambda: s2.subscribed and reconnected == [True])
-    assert {g["exchangeType"]: g["tokens"] for _, tl in s2.subscribed for g in tl} == groups     # everything subscribed again
+    assert wait_for(lambda: FakeFeed.instances and FakeFeed.instances[0].consuming.is_set())
+    f1 = FakeFeed.instances[0]
+    assert f1.subscribed == [[2885, 50002]]                                          # quote mode, SAHI ids; MCX is polled, junk dropped
+    f1.cb({"instrument_id": 1}, {"type": "quote_tick"})
+    assert got == [{"instrument_id": 1}] and r.status()["messages"] == 1 and r.connected
+    f1.fail(RuntimeError("SahiFeedConnectionException"))                            # a fatal close mid-session
+    assert wait_for(lambda: len(FakeFeed.instances) == 2 and FakeFeed.instances[1].consuming.is_set())
+    f2 = FakeFeed.instances[1]
+    assert wait_for(lambda: f2.subscribed and reconnected == [True])
+    assert f2.subscribed == [[2885, 50002]]                                          # everything subscribed again on the new stream
+    f2.cb({}, {"type": "ack"})
     assert r.reconnects >= 1 and r.connected
-    r.set_wanted({("NSE", "2885")})                                                  # a token nobody needs any more is unsubscribed
-    assert wait_for(lambda: s2.unsubscribed)
+    r.set_wanted({("NSE", "2885")})                                                  # an instrument nobody needs any more is unsubscribed
+    assert wait_for(lambda: f2.unsubscribed == [[50002]])
+    r.stop()
+
+
+def test_receiver_subscribes_nothing_until_the_ids_are_sahi():
+    """First start after switching providers: the master still holds old exchange tokens. One of them read as a SAHI id could stream
+    another instrument's price, so nothing is subscribed until the master has been synced."""
+    FakeFeed.instances = []
+    ready = {"v": False}
+    r = Receiver(lambda m: None, feed_factory=FakeFeed, quotes=lambda ids: {}, stall_s=999, ready=lambda: ready["v"])
+    r.start()
+    assert wait_for(lambda: FakeFeed.instances and FakeFeed.instances[0].consuming.is_set())
+    r.set_wanted({("NSE", "2885")})
+    time.sleep(0.1)
+    assert FakeFeed.instances[0].subscribed == []
+    ready["v"] = True                                                                # the master is synced: the pipeline applies again
+    r.set_wanted({("NSE", "12027")})
+    assert wait_for(lambda: FakeFeed.instances[0].subscribed == [[12027]])
+    r.stop()
+
+
+def test_receiver_polls_mcx_over_rest(monkeypatch):
+    """MCX is not on SAHI's tick stream: its wanted contracts are quoted over REST while MCX is open."""
+    import app.live.receiver as rcv
+    monkeypatch.setattr(rcv.calendar, "is_open", lambda ex, now=None, grace_after_close_s=0.0: ex == "MCX")
+    FakeFeed.instances = []
+    got, asked = [], []
+
+    def quotes(ids):
+        asked.append(ids)
+        return {"495213": {"last_trade_price": 12704200, "last_trade_time": 1796297579000, "volume_today": 5}}
+
+    r = Receiver(got.append, feed_factory=FakeFeed, quotes=quotes, stall_s=999, poll_s=0.05)
+    r.set_wanted({("MCX", "495213"), ("NSE", "2885")})
+    r.start()
+    assert wait_for(lambda: got)
+    assert asked[0] == ["495213"]                                                    # only the MCX ids are polled
+    assert got[0]["exchange_segment"] == "MCX" and got[0]["instrument_id"] == 495213 and got[0]["last_trade_price"] == 12704200
+    assert r.connected and r.status()["polled"] == 1
     r.stop()
 
 
 def test_receiver_heartbeat_reconnects_only_when_the_market_is_open(monkeypatch):
     import app.live.receiver as rcv
     monkeypatch.setattr(rcv, "BACKOFF", (0.01,))
-    FakeSws.instances = []
+    FakeFeed.instances = []
     open_now = {"v": False}
     monkeypatch.setattr(rcv.calendar, "is_open", lambda ex, now=None, grace_after_close_s=0.0: open_now["v"])
-    r = Receiver(lambda m: None, client_factory=FakeSws, stall_s=0.2, watch_s=0.05)
+    r = Receiver(lambda m: None, feed_factory=FakeFeed, quotes=lambda ids: {}, stall_s=0.2, watch_s=0.05)
     r.set_wanted({("NSE", "2885")})
     r.start()
-    assert wait_for(lambda: FakeSws.instances and FakeSws.instances[0].ready.is_set())
+    assert wait_for(lambda: FakeFeed.instances and FakeFeed.instances[0].consuming.is_set())
     time.sleep(0.6)
-    assert len(FakeSws.instances) == 1                                               # silence outside market hours is normal
+    assert len(FakeFeed.instances) == 1                                              # silence outside market hours is normal
     open_now["v"] = True
-    assert wait_for(lambda: len(FakeSws.instances) >= 2)                             # silence DURING market hours = dead feed
+    assert wait_for(lambda: len(FakeFeed.instances) >= 2)                            # silence DURING market hours = dead stream
     assert r.last_error == "stalled" or r.reconnects >= 1
     r.stop()
 
@@ -530,8 +575,9 @@ def test_payloads_carry_the_token_the_screens_need_for_live_prices(client, world
     monkeypatch.setattr(pricing, "get_quotes", lambda specs, ttl=10: {})
     from app.market_data import instrument_master as im
     with SessionLocal() as db:
-        im.sync_mcx(db, [{"exch_seg": "MCX", "instrumenttype": "FUTCOM", "name": "GOLD", "symbol": "GOLD04DEC26FUT", "token": "495213",
-                          "expiry": "04DEC2026", "lotsize": "1", "tick_size": "100"}], today=dt.date(2026, 11, 27))
+        from tests.test_instruments import sahi_row
+        im.sync_mcx(db, [sahi_row(495213, "GOLD04DEC26", segment="MCX", instrument_type="FUTBLN", series="", underlying_symbol="GOLD",
+                                  expiry_date="04-12-2026", lot_size="1", price_multiplier="100", tick_size="1.00")], today=dt.date(2026, 11, 27))
     item = client.get("/api/market/commodities", headers=h).json()["items"][0]
     assert item["token"] == "495213" and item["feed_exchange"] == "MCX" and item["exchange"] == "MCX"
     fno = client.get("/api/market/fno", headers=h).json()

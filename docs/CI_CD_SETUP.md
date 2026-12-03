@@ -91,7 +91,7 @@ Repository **variables** (Settings → Secrets and variables → Actions → Var
 | `EC2_SSH_PORT` | `22` | SSH port |
 | `AWS_DEPLOY_ROLE_ARN`, `AWS_REGION`, `AWS_SG_ID` | unset | Open port 22 only for the runner's IP during a deploy (see below) |
 
-Application secrets (Angel One keys, `SECRET_KEY`) are **not** stored in GitHub. They live only on the server in
+Application secrets (SAHI API keys, `SECRET_KEY`) are **not** stored in GitHub. They live only on the server in
 `/etc/sahi/sahi.env`.
 
 `GITLEAKS_LICENSE` is only needed if the repository is moved into a GitHub **organization**.

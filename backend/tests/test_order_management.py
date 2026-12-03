@@ -319,11 +319,13 @@ def test_execution_quote_refuses_previous_session_prices(monkeypatch):
     with pytest.raises(pricing.PriceUnavailable, match="No live quote"):
         pricing.execution_quote(inst, FRI_OPEN)                                               # broker unreachable
     runtime.store.update(Tick("2885", "RELIANCE", "NSE", 999.0, 0, ist(2026, 11, 26, 15, 29), time.time()))   # Thursday's last tick
-    rows["row"] = {"symbolToken": "2885", "ltp": 999.0, "exchTradeTime": "26-Nov-2026 15:29:59"}             # broker: previous close
+    ms = lambda *a: int(ist(*a).timestamp() * 1000)                                                       # noqa: E731  (SAHI: epoch ms)
+    rows["row"] = {"last_trade_price": 99900, "last_trade_time": ms(2026, 11, 26, 15, 29, 59)}               # broker: previous close
     with pytest.raises(pricing.PriceUnavailable, match="previous close"):
         pricing.execution_quote(inst, FRI_OPEN)
-    rows["row"] = {"symbolToken": "2885", "ltp": 1004.5, "exchTradeTime": "27-Nov-2026 09:29:58",
-                   "depth": {"buy": [{"price": 1004.4, "quantity": 120}], "sell": [{"price": 1004.6, "quantity": 80}, {"price": 0, "quantity": 5}]}}
+    rows["row"] = {"last_trade_price": 100450, "last_trade_time": ms(2026, 11, 27, 9, 29, 58),
+                   "best_buys": [{"price": 100440, "qty": 120, "num_orders": 3}],
+                   "best_sells": [{"price": 100460, "qty": 80, "num_orders": 2}, {"price": 0, "qty": 5, "num_orders": 1}]}
     q = pricing.execution_quote(inst, FRI_OPEN)
     assert q.ltp == D("1004.5") and q.source == "rest" and q.bids == ((D("1004.4"), 120),) and q.asks == ((D("1004.6"), 80),)
     runtime.store.update(Tick("2885", "RELIANCE", "NSE", 1005.0, 0, ist(2026, 11, 27, 9, 29, 59), time.time()))

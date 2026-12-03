@@ -1,6 +1,6 @@
 # Paper trading: order management and execution
 
-SAHI never sends orders to a broker. Every fill is simulated in the backend (`backend/app/trading/engine.py`) against live Angel One
+SAHI never sends orders to a broker. Every fill is simulated in the backend (`backend/app/trading/engine.py`) against live SAHI
 market data. The frontend can place, read and cancel orders; it cannot fill, price or change the status of one.
 
 ## Market status

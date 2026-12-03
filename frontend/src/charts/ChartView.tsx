@@ -174,7 +174,7 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
       <div className="overflow-hidden lg:rounded-2xl">
         {loading && (
           <div className="skeleton mx-4 lg:mx-0 flex items-center justify-center" style={{ height: chartH }}>
-            {retrying && <span className="text-[13px] text-muted">Angel One is busy, loading the chart again…</span>}
+            {retrying && <span className="text-[13px] text-muted">SAHI is busy, loading the chart again…</span>}
           </div>
         )}
         {error && (

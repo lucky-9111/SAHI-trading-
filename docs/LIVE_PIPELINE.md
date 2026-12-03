@@ -1,12 +1,12 @@
 # Live market-data pipeline
 
-Paper trading only: no real order is ever sent. Broker = Angel One SmartAPI. Code: `backend/app/live/`.
+Paper trading only: no real order is ever sent. Market data = SAHI Trade API (docs.sahi.com). Code: `backend/app/live/`.
 
 ## How a tick flows
 
 ```
-Angel WebSocket (SmartWebSocketV2, QUOTE mode)
-   |  thread "tick-receiver": subscribe, heartbeat, reconnect. Hands raw messages over with loop.call_soon_threadsafe
+SAHI tick stream (sahiapi SahiFeed, QUOTE mode, protobuf)  +  MCX poller (REST quotes every 3 s: MCX is not on the stream)
+   |  threads "tick-receiver" / "mcx-poller": subscribe, heartbeat, restart. Hand raw ticks over with loop.call_soon_threadsafe
    v
 raw_q (asyncio.Queue)
    v
@@ -19,7 +19,7 @@ Bus "tick" ---> candle task  (unbounded) --> closed 1m candles --> Aggregator --
           |                                                                                          |-> strategy task (Signal -> paper MARKET order)
           |---> orders task  (unbounded) --> paper engine: limit, stop (TRIGGER), stop-loss, target; fills/exits -> trade_log
           '---> ui queue     (bounded 2000, drops the OLDEST) --> /ws/ticks (<= 4 updates/s/symbol) + fills + feed status
-timer task (1 Hz): flush quiet minutes (M+1:00 + 2 s), sweep buckets, EOD square-off, subscription sync, feed status, 08:30 master, 08:50 login
+timer task (1 Hz): flush quiet minutes (M+1:00 + 2 s), sweep buckets, EOD square-off, subscription sync, feed status, 08:30 master, 08:50 token
 ```
 
 Only the UI queue ever drops anything. Candle, order and DB queues are unbounded: a backlog shows in `/health` instead of losing data.
@@ -71,7 +71,9 @@ A strategy only sees closed candles and never talks to the broker. The order key
 
 ## Run it
 
-Live (default): put the Angel keys in `backend/.env` and start the app. `GET /health` (or `/api/live/health`) shows the feed.
+Live (default): put the SAHI keys in `backend/.env` and start the app. `GET /health` (or `/api/live/health`) shows the feed.
+Instruments are addressed by SAHI's `instrument_id` (the `token` column). The first start after switching from another provider pauses all
+prices until SAHI's scrip master has replaced the old tokens (about 30 seconds), so an old token is never priced as a SAHI id.
 
 Replay, no market needed:
 
@@ -83,7 +85,7 @@ cd backend
 set FEED_MODE=replay & set REPLAY_FILE=sample.jsonl & set REPLAY_SPEED=1 & .venv\Scripts\uvicorn app.main:app
 ```
 
-Record real ticks to replay later: set `RECORD_TICKS=/path/ticks.jsonl` on the server (one raw message per line).
+Record real ticks to replay later: set `RECORD_TICKS=/path/ticks.jsonl` on the server (one raw SAHI tick per line).
 
 Calendar edits (no deploy): `scripts\calendar_admin.py holiday 2026-12-25 NSE "Christmas"`, `special`, `late_open`, `sync-nse`.
 
@@ -91,12 +93,13 @@ Calendar edits (no deploy): `scripts\calendar_admin.py holiday 2026-12-25 NSE "C
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ANGEL_API_KEY`, `ANGEL_CLIENT_CODE`, `ANGEL_PASSWORD` (PIN), `ANGEL_TOTP_SECRET` | - | broker login (never logged) |
+| `SAHI_KEY_ID`, `SAHI_SECRET`, `SAHI_TOTP_SECRET` | - | SAHI API key (TOTP, "Market data"); the backend mints its daily token itself (never logged) |
 | `FEED_MODE` | `live` | `live`, `replay`, or `off` |
 | `REPLAY_FILE`, `REPLAY_SPEED` | - / `1` | tick file and speed for `FEED_MODE=replay` (0 = fastest) |
 | `RECORD_TICKS` | - | append every raw tick to this JSONL file |
 | `FEED_STALL_SECONDS` | `20` | silence during market hours that triggers a reconnect |
-| `FEED_MAX_TOKENS` | `500` | tokens on the one connection |
+| `FEED_MAX_TOKENS` | `900` | instruments on the one stream connection (SAHI allows 1000) |
+| `FEED_POLL_SECONDS` | `3` | how often wanted MCX contracts are quoted over REST |
 | `PAPER_SLIPPAGE_PCT` | `0` | adverse slippage in % |
 | `INTRADAY_SQUAREOFF_MINUTES_BEFORE_CLOSE` | `0` | square-off lead time |
 

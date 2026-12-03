@@ -13,12 +13,7 @@ python-multipart>=0.0.9
 pandas>=2.2
 numpy>=2.0
 openpyxl>=3.1
-smartapi-python>=1.4
+# SAHI Trade API: the official SDK for the protobuf tick stream (REST calls are made directly); pyotp mints the daily token
+sahiapi>=0.5,<0.6
 pyotp>=2.9
-logzero
-websocket-client
-requests
-pycryptodome
-python-dateutil
-six
 truststore

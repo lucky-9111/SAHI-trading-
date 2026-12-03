@@ -5,7 +5,7 @@
 APP_ROOT=/opt/sahi
 RELEASES="$APP_ROOT/releases"
 CURRENT="$APP_ROOT/current"
-STATE_DIR=/var/lib/sahi                 # SQLite database + SmartAPI log folder (service working directory)
+STATE_DIR=/var/lib/sahi                 # SQLite database (service working directory)
 DB_FILE="$STATE_DIR/sahi.db"
 BACKUP_DIR=/var/backups/sahi
 ENV_FILE=/etc/sahi/sahi.env             # runtime secrets, root:sahi 0640, never in Git

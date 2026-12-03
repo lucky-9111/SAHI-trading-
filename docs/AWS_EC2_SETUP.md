@@ -52,7 +52,7 @@ sudo bash ~/sahi-deploy/server/bootstrap.sh \
   --public-host <EC2_PUBLIC_IP> \
   --deploy-key "ssh-ed25519 AAAA... github-actions-deploy"
 ```
-It writes `/etc/sahi/sahi.env`, copying `SECRET_KEY` (so nobody is logged out) and the Angel One keys from the old
+It writes `/etc/sahi/sahi.env`, copying `SECRET_KEY` (so nobody is logged out) and the SAHI API keys from the old
 `/opt/sahi/backend/.env`. Check the variable names (not the values) with `sudo grep -o '^[A-Z_]*=' /etc/sahi/sahi.env`.
 
 **4. Add the GitHub secrets** — [CI_CD_SETUP.md, steps 2–4](CI_CD_SETUP.md#2-record-the-servers-host-key-so-ci-can-detect-a-fake-server).
@@ -89,7 +89,7 @@ After a successful migration you can delete the old folder later (keep it at lea
    echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
    ```
 3. Copy `deploy/` and run bootstrap exactly as in A.1–A.3.
-4. Put the Angel One keys into the env file: `sudo nano /etc/sahi/sahi.env` (see `deploy/server/sahi.env.example`).
+4. Put the SAHI API keys into the env file: `sudo nano /etc/sahi/sahi.env` (see `deploy/server/sahi.env.example`).
 5. Allow the first start on an empty database (a safety switch: deploys refuse to create an empty database
    otherwise, so a missing database is never silently replaced):
    ```bash

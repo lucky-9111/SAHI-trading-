@@ -1,5 +1,6 @@
-import threading
 import logging
+import threading
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case, select
@@ -17,13 +18,25 @@ log = logging.getLogger(__name__)
 _sync_state = {"running": False, "error": None}
 
 
+RETRY_S = 300            # while prices are blocked (ids not migrated yet), a failed sync is retried every 5 minutes
+
+
 def _run_sync():
+    from app.market_data import sahi
+
     _sync_state.update(running=True, error=None)
     try:
-        im.sync_from_provider()
-    except Exception as e:  # network/parse failure must be visible, not silent
-        log.exception("Instrument sync failed")
-        _sync_state["error"] = str(e)
+        while True:
+            try:
+                im.sync_from_provider()
+                _sync_state["error"] = None
+                return
+            except Exception as e:  # network/parse failure must be visible, not silent
+                log.exception("Instrument sync failed")
+                _sync_state["error"] = str(e)
+                if sahi.provider.ids_ready:
+                    return                      # the old master is still valid: the daily refresh will try again
+                time.sleep(RETRY_S)
     finally:
         _sync_state["running"] = False
 

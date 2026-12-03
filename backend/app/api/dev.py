@@ -1,4 +1,4 @@
-"""Developer console API: system health, self-tests, Angel One API, errors, switches, sessions, login attempts, roles, system info and
+"""Developer console API: system health, self-tests, SAHI API, errors, switches, sessions, login attempts, roles, system info and
 live logs. Developer role only. Secrets (passwords, keys, tokens) never leave the server."""
 from __future__ import annotations
 
@@ -41,29 +41,31 @@ def run_selftest(user: User = Depends(Dev)):
     return s
 
 
-@router.get("/angel")
-def angel_api(window: int = 3600, _: User = Depends(Dev)):
-    from app.market_data import angel
+@router.get("/broker")
+def broker_api(window: int = 3600, _: User = Depends(Dev)):
+    from app.market_data import sahi
 
     window = max(300, min(window, 86400))
-    return {**metrics.angel_summary(window), "provider": angel.provider.status(), "configured": angel.AngelProvider.configured()}
+    return {**metrics.broker_summary(window), "provider": sahi.provider.status(), "configured": sahi.SahiProvider.configured()}
 
 
-@router.post("/angel/probe")
-def angel_probe(user: User = Depends(Dev)):
-    """One real, read-only call (NIFTY 50 last price) to see whether Angel One answers right now."""
+@router.post("/broker/probe")
+def broker_probe(user: User = Depends(Dev)):
+    """One real, read-only call (NIFTY 50 last price) to see whether the SAHI API answers right now."""
     import time
 
-    from app.market_data import angel
+    from app.api.market import INDEX_BY_KEY
+    from app.market_data import sahi
     from app.market_data.provider import ProviderError
 
     t0 = time.perf_counter()
     try:
-        ltp = angel.provider.get_ltp("NSE", "Nifty 50", "99926000")
+        _name, ex, tok = INDEX_BY_KEY["NIFTY50"]
+        ltp = sahi.provider.get_ltp(ex, tok)
         out = {"ok": True, "ms": round((time.perf_counter() - t0) * 1000), "detail": f"NIFTY 50 = {ltp}"}
     except ProviderError as e:
         out = {"ok": False, "ms": round((time.perf_counter() - t0) * 1000), "detail": str(e)}
-    audit.record("dev.angel_probe", user, "", {"ok": out["ok"]})
+    audit.record("dev.broker_probe", user, "", {"ok": out["ok"]})
     return out
 
 

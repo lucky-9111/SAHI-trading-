@@ -5,7 +5,7 @@ from datetime import datetime, time as dtime, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from app.market_data import angel
+from app.market_data import sahi
 from app.market_data.provider import ProviderError
 from app.models.market import Instrument
 
@@ -52,7 +52,18 @@ class Quote:
     change: Decimal
     pct: Decimal
     volume: int
-    oi: int = 0  # open interest (futures / options; 0 for equities)
+    oi: int = 0       # open interest (futures / options; 0 for equities)
+    prev_oi: int = 0  # previous session's open interest (0 when unknown)
+
+
+def quote_from_row(exchange: str, token: str, r: dict) -> Quote:
+    """A SAHI quote row (integer paise) -> Quote in rupees; the day's change is measured from the previous close."""
+    ltp = sahi.rupees(r.get("last_trade_price") or 0)
+    prev = sahi.rupees(r.get("prev_close_price") or 0)
+    change = ltp - prev if prev else Decimal(0)
+    pct = (change / prev * 100).quantize(Decimal("0.01")) if prev else Decimal(0)
+    return Quote(exchange, str(token), ltp, prev, change, pct, int(r.get("volume_today") or 0),
+                 int(r.get("open_interest") or 0), int(r.get("prev_open_interest") or 0))
 
 
 QUOTE_TTL = 10.0
@@ -75,19 +86,15 @@ def get_quotes(specs: list[tuple[str, str]], ttl: float = QUOTE_TTL) -> dict[tup
             need.setdefault(ex, []).append(tok)
     if need:
         try:
+            # SAHI instrument ids are unique across exchanges: one batched call (100 ids each) serves every exchange
+            rows = sahi.provider.quotes([tok for toks in need.values() for tok in toks])
             for ex, toks in need.items():
-                for i in range(0, len(toks), 50):
-                    rows = angel.provider.get_market_data({ex: toks[i:i + 50]})
-                    for r in rows:
-                        q = Quote(r["exchange"], str(r["symbolToken"]), Decimal(str(r["ltp"])),
-                                  Decimal(str(r.get("close") or 0)), Decimal(str(r.get("netChange") or 0)),
-                                  Decimal(str(r.get("percentChange") or 0)), int(r.get("tradeVolume") or 0),
-                                  int(float(r.get("opnInterest") or 0)))
-                        _qcache[(ex, q.token)] = (time.time(), q)
-                        out[(ex, q.token)] = q
-                    for tok in toks[i:i + 50]:
-                        if (ex, tok) not in out:
-                            _qcache[(ex, tok)] = (time.time(), None)
+                for tok in toks:
+                    r = rows.get(str(tok))
+                    q = quote_from_row(ex, tok, r) if r else None
+                    _qcache[(ex, tok)] = (time.time(), q)
+                    if q is not None:
+                        out[(ex, tok)] = q
         except ProviderError as e:
             # a dropped call / timeout: quotes up to a minute old beat an empty screen (display only; fills use execution_quote)
             for ex, toks in need.items():
@@ -124,7 +131,7 @@ def get_price(instrument: Instrument, max_age: float = CACHE_TTL) -> PriceQuote:
     if runtime.untrusted(instrument.exchange, instrument.token):
         raise PriceUnavailable("Price feed is stale (no ticks while the market is open); refusing to fill on an old price")
     try:
-        ltp = angel.provider.get_ltp(instrument.exchange, instrument.trading_symbol, instrument.token)
+        ltp = sahi.provider.get_ltp(instrument.exchange, instrument.token)
     except ProviderError as e:
         raise PriceUnavailable(str(e)) from e
     if ltp <= 0:
@@ -139,7 +146,7 @@ def get_price(instrument: Instrument, max_age: float = CACHE_TTL) -> PriceQuote:
 class ExecQuote:
     """A price the paper engine may fill on: it traded in the CURRENT session of the instrument's exchange.
 
-    bids / asks are the broker's best 5 levels (price, quantity), best first; empty when no fresh depth was available."""
+    bids / asks are the broker's best levels (price, quantity), best first; empty when no fresh depth was available."""
     ltp: Decimal
     at: datetime                                   # UTC time of the trade behind `ltp`
     source: str                                    # "tick" (websocket) | "rest" (quote API) | "test"
@@ -148,20 +155,18 @@ class ExecQuote:
 
 
 FULL_TTL = 2.0
-TRADE_TIME_FMT = "%d-%b-%Y %H:%M:%S"               # Angel quote API: exchTradeTime "27-Nov-2026 15:29:59" (IST)
 _fcache: dict[str, tuple[float, dict | None]] = {}
 
 
 def _full_quote(inst: Instrument) -> dict | None:
-    """The broker's FULL quote row (ltp, last trade time, 5-level depth) of one instrument; None when unavailable. Cached 2 s."""
+    """The broker's full quote row (paise: last trade + its time, depth) of one instrument; None when unavailable. Cached 2 s."""
     key = f"{inst.exchange}:{inst.token}"
     hit = _fcache.get(key)
     if hit and time.time() - hit[0] <= FULL_TTL:
         return hit[1]
     row = None
     try:
-        rows = angel.provider.get_market_data({inst.exchange: [str(inst.token)]})
-        row = next((r for r in rows if str(r.get("symbolToken")) == str(inst.token)), None)
+        row = sahi.provider.quotes([str(inst.token)]).get(str(inst.token))
     except ProviderError:
         row = None
     _fcache[key] = (time.time(), row)
@@ -169,18 +174,20 @@ def _full_quote(inst: Instrument) -> dict | None:
 
 
 def trade_time(row: dict) -> datetime | None:
-    raw = (row or {}).get("exchTradeTime") or ""
+    """UTC time of the quote's last trade (SAHI sends epoch ms; none for indices)."""
+    ms = (row or {}).get("last_trade_time")
     try:
-        return datetime.strptime(str(raw).strip(), TRADE_TIME_FMT).replace(tzinfo=IST).astimezone(timezone.utc)
-    except ValueError:
+        return datetime.fromtimestamp(int(ms) / 1000, timezone.utc) if ms else None
+    except (TypeError, ValueError, OverflowError, OSError):
         return None
 
 
 def _levels(rows) -> tuple[tuple[Decimal, int], ...]:
+    """SAHI depth levels [{"price": paise, "qty": n, "num_orders": n}] -> ((rupees, qty), ...), best first."""
     out = []
     for lv in rows or []:
         try:
-            p, q = Decimal(str(lv.get("price") or 0)), int(float(lv.get("quantity") or 0))
+            p, q = Decimal(int(lv.get("price") or 0)) / 100, int(lv.get("qty") or 0)
         except (ArithmeticError, ValueError, TypeError):
             continue
         if p > 0 and q > 0:
@@ -199,8 +206,7 @@ def depth(inst: Instrument, session_start: datetime) -> tuple[tuple, tuple]:
     t = trade_time(row) if row else None
     if t is None or t < session_start:
         return (), ()
-    d = row.get("depth") or {}
-    return _levels(d.get("buy")), _levels(d.get("sell"))
+    return _levels(row.get("best_buys")), _levels(row.get("best_sells"))
 
 
 def execution_quote(inst: Instrument, at: datetime | None = None) -> ExecQuote:
@@ -227,10 +233,9 @@ def execution_quote(inst: Instrument, at: datetime | None = None) -> ExecQuote:
     if row is None:
         raise PriceUnavailable("No live quote from the broker")
     t = trade_time(row)
-    ltp = Decimal(str(row.get("ltp") or 0))
+    ltp = sahi.rupees(row.get("last_trade_price") or 0)
     if t is None or t < start:
         raise PriceUnavailable("No trade yet in the current session (the broker still shows the previous close)")
     if ltp <= 0:
         raise PriceUnavailable("Provider returned an invalid price")
-    d = row.get("depth") or {}
-    return ExecQuote(ltp, t, "rest", _levels(d.get("buy")), _levels(d.get("sell")))
+    return ExecQuote(ltp, t, "rest", _levels(row.get("best_buys")), _levels(row.get("best_sells")))

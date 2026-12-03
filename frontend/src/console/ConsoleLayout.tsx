@@ -12,7 +12,7 @@ const ADMIN: Item[] = [
   ["/admin/announcements", "Announcements", Megaphone], ["/admin/calendar", "Market calendar", CalendarDays],
 ];
 const DEV: Item[] = [
-  ["/dev", "System health", Activity], ["/dev/angel", "Angel One API", BarChart3], ["/dev/errors", "Errors", CircleAlert],
+  ["/dev", "System health", Activity], ["/dev/broker", "SAHI API", BarChart3], ["/dev/errors", "Errors", CircleAlert],
   ["/dev/switches", "Switches", ToggleRight], ["/dev/sessions", "Sessions", UserCheck], ["/dev/logins", "Login attempts", KeyRound],
   ["/dev/roles", "Roles & permissions", Flag], ["/dev/info", "System info", Info], ["/dev/logs", "Live logs", ScrollText],
 ];

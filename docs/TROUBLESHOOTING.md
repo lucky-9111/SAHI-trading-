@@ -54,11 +54,13 @@ Open the failed step in GitHub Actions.
 ## Market data
 
 `curl -s http://127.0.0.1/api/live/health` → `feed.state`:
-- `connected` — fine. `stale` — no ticks recently (normal outside market hours). `reconnecting` — Angel One
-  dropped the connection; the receiver retries with backoff. `closed` — no live feed (check `FEED_MODE` and keys).
-- `Angel One credentials are not set` in the app: add the four `ANGEL_*` values to `/etc/sahi/sahi.env` and restart.
-  (The message mentions `backend/.env`; on the server the file is `/etc/sahi/sahi.env`.)
-- Login errors from Angel One: the TOTP secret or password changed. Update the env file and restart.
+- `connected` — fine. `stale` — no ticks recently (normal outside market hours). `reconnecting` — the SAHI
+  stream dropped; the receiver restarts it with backoff. `closed` — no live feed (check `FEED_MODE` and keys).
+- `SAHI API keys are not set` in the app: add `SAHI_KEY_ID`, `SAHI_SECRET` and `SAHI_TOTP_SECRET` to `/etc/sahi/sahi.env`
+  and restart. (The message mentions `backend/.env`; on the server the file is `/etc/sahi/sahi.env`.)
+- `SAHI login refused ... InvalidTotp`: the server clock is off (keep NTP on) or `SAHI_TOTP_SECRET` is not the key's Setup key.
+  A refused login is retried after 30 s, not in a loop (SAHI allows 100 logins a key per day).
+- `The instrument list is being updated from SAHI`: the first start after switching providers; prices return in about a minute.
 
 ## Restarting everything safely
 
@@ -83,7 +85,7 @@ again by the price loop. Orders are never sent to a broker (paper trading), so a
    sudo chown sahi:sahi /var/lib/sahi/sahi.db && sudo chmod 640 /var/lib/sahi/sahi.db
    python3 -I /usr/local/lib/sahi/sahi_sqlite.py verify /var/lib/sahi/sahi.db
    ```
-5. Restore `/etc/sahi/sahi.env` values: Angel One keys from your Angel account, and the old `SECRET_KEY` if you kept
+5. Restore `/etc/sahi/sahi.env` values: the SAHI API keys (or create a new key in SAHI's API Dashboard), and the old `SECRET_KEY` if you kept
    it (otherwise users just log in again).
 6. Update GitHub secrets `EC2_HOST` (if the IP changed) and `EC2_SSH_KNOWN_HOSTS` (new host key — verify it), then
    run Actions → Deploy → Run workflow.

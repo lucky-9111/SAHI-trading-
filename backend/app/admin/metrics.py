@@ -1,4 +1,4 @@
-"""In-memory measurements for the developer console (reset on restart): HTTP requests, Angel One calls, background heartbeats.
+"""In-memory measurements for the developer console (reset on restart): HTTP requests, SAHI API calls, background heartbeats.
 Nothing here makes an extra call; it only records the calls the app already makes."""
 from __future__ import annotations
 
@@ -10,24 +10,25 @@ from collections import deque
 STARTED = time.time()
 _lock = threading.Lock()
 _http: deque = deque(maxlen=20000)                 # (ts, status, ms)
-_angel: dict[str, deque] = {}                      # endpoint -> (ts, ms, outcome, error)
-_angel_last_error: dict[str, tuple[float, str]] = {}
+_broker: dict[str, deque] = {}                     # endpoint -> (ts, ms, outcome, error)
+_broker_last_error: dict[str, tuple[float, str]] = {}
 _beats: dict[str, float] = {}
 
-ANGEL_LABELS = {"candles": ("Candles (history)", "getCandleData"), "quote": ("Quotes (batch)", "getMarketData"),
-                "ltp": ("Last price", "ltpData"), "login": ("Login", "generateSession")}
+BROKER_LABELS = {"candles": ("Candles (history, OI)", "GET /v1/marketdata/candles"), "quotes": ("Quotes (batch)", "GET /v1/marketdata/quotes"),
+                 "ltp": ("Last price", "GET /v1/marketdata/ltp"), "optionchain": ("Option chain", "GET /v1/marketdata/optionchain"),
+                 "token": ("Login (token mint)", "POST /api/v1/apikeys/token")}
 
 
 def http(status: int, ms: float) -> None:
     _http.append((time.time(), status, ms))
 
 
-def angel(endpoint: str, ms: float, outcome: str, error: str = "") -> None:
+def broker(endpoint: str, ms: float, outcome: str, error: str = "") -> None:
     """outcome: ok | error | rate_limited"""
     with _lock:
-        _angel.setdefault(endpoint, deque(maxlen=5000)).append((time.time(), ms, outcome))
+        _broker.setdefault(endpoint, deque(maxlen=5000)).append((time.time(), ms, outcome))
         if outcome != "ok":
-            _angel_last_error[endpoint] = (time.time(), error[:200])
+            _broker_last_error[endpoint] = (time.time(), error[:200])
 
 
 def beat(name: str) -> None:
@@ -54,19 +55,19 @@ def http_summary(window: float = 300) -> dict:
             "p95_ms": _pct([r[2] for r in rows], 0.95), "window_s": window}
 
 
-def angel_summary(window: float = 3600) -> dict:
+def broker_summary(window: float = 3600) -> dict:
     cut = time.time() - window
     out, calls, errors, limited = [], 0, 0, 0
     with _lock:
-        items = {k: [r for r in v if r[0] >= cut] for k, v in _angel.items()}
-        last_err = dict(_angel_last_error)
+        items = {k: [r for r in v if r[0] >= cut] for k, v in _broker.items()}
+        last_err = dict(_broker_last_error)
     for ep, rows in sorted(items.items()):
         ms = [r[1] for r in rows]
         e = sum(1 for r in rows if r[2] == "error")
         rl = sum(1 for r in rows if r[2] == "rate_limited")
         calls, errors, limited = calls + len(rows), errors + e, limited + rl
         le = last_err.get(ep)
-        label, api = ANGEL_LABELS.get(ep, (ep, ep))
+        label, api = BROKER_LABELS.get(ep, (ep, ep))
         out.append({"endpoint": ep, "label": label, "api": api, "count": len(rows),
                     "median_ms": round(statistics.median(ms), 1) if ms else None, "p95_ms": _pct(ms, 0.95),
                     "slowest_ms": round(max(ms), 1) if ms else None, "errors": e, "rate_limited": rl,
@@ -82,6 +83,6 @@ def uptime_s() -> float:
 def reset() -> None:
     """Tests only."""
     _http.clear()
-    _angel.clear()
-    _angel_last_error.clear()
+    _broker.clear()
+    _broker_last_error.clear()
     _beats.clear()

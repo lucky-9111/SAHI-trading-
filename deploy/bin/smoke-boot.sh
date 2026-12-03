@@ -3,7 +3,7 @@
 #   smoke-boot.sh <backend-dir> <python-executable> [port]
 # Used by CI (before building the release) and by sahi-deploy (on the staged release, before the live service is
 # touched). The environment is wiped (env -i): no broker credentials, FEED_MODE=off and DISABLE_ENGINE=1, so the
-# smoke boot can never connect to Angel One, place orders or run the price loop.
+# smoke boot can never connect to SAHI, place orders or run the price loop.
 set -Eeuo pipefail
 
 BACKEND=$(cd "${1:?backend dir}" && pwd)
@@ -34,7 +34,7 @@ case "$TMP" in /*) DB_URL="sqlite:///$TMP/smoke.db" ;; *) fail "temp dir must be
 if command -v cygpath >/dev/null 2>&1; then DB_URL="sqlite:///$(cygpath -m "$TMP")/smoke.db"; fi
 
 (
-  cd "$TMP"   # no .env is picked up from here; SmartAPI's ./logs lands in the temp dir
+  cd "$TMP"   # no .env is picked up from here
   exec env -i PATH="/usr/bin:/bin:${SYSTEMROOT:+$PATH}" HOME="$TMP" ${SYSTEMROOT:+SYSTEMROOT="$SYSTEMROOT"} \
     ENVIRONMENT=production SECRET_KEY="$SECRET" DATABASE_URL="$DB_URL" \
     CORS_ORIGINS=http://smoke.invalid TRUSTED_HOSTS=smoke.invalid \

@@ -6,13 +6,20 @@ from app.models.market import Instrument
 from app.trading import pricing
 from app.trading.charges import estimate_charges
 from tests.conftest import register
+from tests.test_instruments import sahi_row
 
+def _mcx(id, und, expiry, lot, mult, itype="FUTBLN", tick="1.00"):
+    return sahi_row(id, f"{und}{expiry}", segment="MCX", instrument_type=itype, series="", underlying_symbol=und, expiry_date=expiry,
+                    lot_size=lot, price_multiplier=mult, tick_size=tick)
+
+
+# SAHI scrip master rows: a lot is converted to price units with the price multiplier (GOLD 1 x 100, GOLDM 100 x 0.1)
 ROWS = [
-    {"exch_seg": "MCX", "instrumenttype": "FUTCOM", "name": "GOLD", "symbol": "GOLD04JUN27FUT", "token": "575691", "expiry": "04JUN2027", "lotsize": "1", "tick_size": "100"},
-    {"exch_seg": "MCX", "instrumenttype": "FUTCOM", "name": "GOLDM", "symbol": "GOLDM04DEC26FUT", "token": "575011", "expiry": "04DEC2026", "lotsize": "100", "tick_size": "100"},
-    {"exch_seg": "MCX", "instrumenttype": "FUTCOM", "name": "CRUDEOIL", "symbol": "CRUDEOIL21JUN27FUT", "token": "584774", "expiry": "21JUN2027", "lotsize": "100", "tick_size": "100"},
-    {"exch_seg": "MCX", "instrumenttype": "FUTCOM", "name": "KAPAS", "symbol": "KAPAS30NOV26FUT", "token": "1", "expiry": "30NOV2026", "lotsize": "4", "tick_size": "50"},   # not listed
-    {"exch_seg": "MCX", "instrumenttype": "FUTCOM", "name": "ZINC", "symbol": "ZINC30OCT25FUT", "token": "2", "expiry": "30OCT2025", "lotsize": "5", "tick_size": "5"},        # expired
+    _mcx(575691, "GOLD", "04-06-2027", "1", "100"),
+    _mcx(575011, "GOLDM", "04-12-2026", "100", "0.1"),
+    _mcx(584774, "CRUDEOIL", "21-06-2027", "100", "1", itype="FUTENR"),
+    _mcx(1, "KAPAS", "30-11-2026", "4", "1", itype="FUTAGR"),     # not an underlying we list
+    _mcx(2, "ZINC", "30-10-2025", "5", "1000", itype="FUTBAS"),   # expired
 ]
 
 

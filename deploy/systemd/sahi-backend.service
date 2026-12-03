@@ -1,7 +1,7 @@
 # SAHI Trading backend (FastAPI / uvicorn). Installed to /etc/systemd/system by bootstrap.sh.
 #
-# ONE worker on purpose: the price loop (app/trading/poller.py), the live market-data pipeline and the Angel One
-# websocket run inside this process. A second worker or a second copy would duplicate them. systemd guarantees a
+# ONE worker on purpose: the price loop (app/trading/poller.py), the live market-data pipeline and the SAHI
+# tick stream run inside this process. A second worker or a second copy would duplicate them. systemd guarantees a
 # single instance, and sahi-deploy stops the old process before starting the new one.
 [Unit]
 Description=SAHI Trading backend (FastAPI)
@@ -17,7 +17,7 @@ User=sahi
 Group=sahi
 EnvironmentFile=/etc/sahi/sahi.env
 Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-# State (SQLite database, SmartAPI's ./logs folder) lives here, outside the release directories.
+# State (the SQLite database) lives here, outside the release directories.
 WorkingDirectory=/var/lib/sahi
 ExecStart=/opt/sahi/current/venv/bin/python -m uvicorn app.main:app \
     --app-dir /opt/sahi/current/backend \

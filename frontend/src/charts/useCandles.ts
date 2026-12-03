@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../services/api";
 
-/** Waits (ms) before each automatic retry when Angel One is rate limiting (HTTP 429). */
+/** Waits (ms) before each automatic retry when SAHI is rate limiting (HTTP 429) or did not answer (502 / 503 / 504). */
 export const RETRY_DELAYS = [2000, 4000, 7000, 12000];
 
 /** Loads /api/market/candles. A rate-limit refusal is retried automatically with backoff instead of leaving the chart on an error;

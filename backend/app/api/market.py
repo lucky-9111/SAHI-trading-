@@ -8,23 +8,14 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import current_user
 from app.database.session import get_db
-from app.market_data import angel, sectors
+from app.market_data import sahi, sectors
+from app.market_data.indices import INDEX_BY_KEY, INDIA_VIX, INDICES  # noqa: F401  (INDIA_VIX re-exported for the analytics)
 from app.market_data.provider import ProviderError, rows_to_candles, timeframe_spec, window_for
 from app.models import User
 from app.models.market import Instrument
 from app.trading import pricing
 
 router = APIRouter(prefix="/api/market", tags=["market"])
-
-# (key, display name, exchange, provider token). Index tokens are fixed by the exchange/provider.
-INDICES = [
-    ("NIFTY50", "NIFTY 50", "NSE", "99926000"),
-    ("BANKNIFTY", "BANK NIFTY", "NSE", "99926009"),
-    ("SENSEX", "SENSEX", "BSE", "99919000"),
-    ("FINNIFTY", "FIN NIFTY", "NSE", "99926037"),
-    ("MIDCPNIFTY", "MIDCAP NIFTY", "NSE", "99926074"),
-]
-INDEX_BY_KEY = {k: (n, e, t) for k, n, e, t in INDICES}
 
 LISTS = {
     "popular": ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK", "SBIN", "ITC", "LT", "BHARTIARTL",
@@ -72,7 +63,7 @@ def stock_rows(db: Session, symbols: list[str]) -> list[dict]:
 
 @router.get("/status")
 def status(_: User = Depends(current_user)):
-    return angel.provider.status()
+    return sahi.provider.status()
 
 
 @router.get("/sessions")
@@ -99,7 +90,7 @@ def overview(_: User = Depends(current_user)):
             rows.append({"key": key, "name": name, "exchange": ex, "token": tok, **quote_dict(q),
                          "trend": trend_label(float(q.pct))})
     return {"indices": rows, "market_open": pricing.is_market_open(),
-            "as_of": datetime.now(pricing.IST).isoformat(), "status": angel.provider.status()}
+            "as_of": datetime.now(pricing.IST).isoformat(), "status": sahi.provider.status()}
 
 
 @router.get("/quote/{symbol}")
@@ -133,35 +124,37 @@ _snap_cache: dict[tuple[str, str], tuple[float, dict]] = {}
 
 
 def _full_row(ex: str, token: str) -> dict | None:
-    """The broker's FULL quote row, cached 2 s: every open stock page polls it, the broker allows ~10 quote calls a second."""
+    """The broker's full quote row (paise), cached 2 s: every open stock page polls it and SAHI allows one quote call a second."""
     hit = _snap_cache.get((ex, token))
     if hit and time.time() - hit[0] <= SNAPSHOT_TTL:
         return hit[1]
     try:
-        rows = angel.provider.get_market_data({ex: [token]})
+        row = sahi.provider.quotes([token]).get(token)
     except ProviderError:
         if hit and time.time() - hit[0] <= SNAPSHOT_STALE_MAX:   # a busy broker: a few seconds old beats an error
             return hit[1]
         raise
-    row = next((r for r in rows if str(r.get("symbolToken")) == token), None)
     if row:
         _snap_cache[(ex, token)] = (time.time(), row)
     return row
 
 
 def _num(v) -> float | None:
+    """Integer paise -> rupees; 0 / missing (no trade yet, no circuit for an index) -> None."""
     try:
         f = float(v)
     except (TypeError, ValueError):
         return None
-    return f if f > 0 else None
+    return round(f / 100, 2) if f > 0 else None
 
 
 def _depth_levels(rows) -> list[dict]:
+    """The best 5 levels of one side, padded with empty levels."""
+    rows = list(rows or [])[:5]
     out = []
-    for lv in (rows or [])[:5]:
-        p, q = _num(lv.get("price")), int(float(lv.get("quantity") or 0))
-        out.append({"price": p, "qty": q if p else 0, "orders": int(float(lv.get("orders") or 0)) if p else 0})
+    for lv in rows + [{}] * (5 - len(rows)):
+        p = _num(lv.get("price"))
+        out.append({"price": p, "qty": int(lv.get("qty") or 0) if p else 0, "orders": int(lv.get("num_orders") or 0) if p else 0})
     return out
 
 
@@ -186,16 +179,16 @@ def snapshot(symbol: str, exchange: str = "NSE", _: User = Depends(current_user)
         raise HTTPException(503, f"Market data unavailable: {e}")
     if not row:
         raise HTTPException(503, "Market data unavailable: no quote returned")
-    d = row.get("depth") or {}
     return {
         "symbol": sym, "exchange": ex, "is_index": is_index,
-        "ltp": _num(row.get("ltp")), "open": _num(row.get("open")), "high": _num(row.get("high")), "low": _num(row.get("low")),
-        "prev_close": _num(row.get("close")), "week52_high": _num(row.get("52WeekHigh")), "week52_low": _num(row.get("52WeekLow")),
-        "volume": int(float(row.get("tradeVolume") or 0)), "avg_price": _num(row.get("avgPrice")),
-        "upper_circuit": _num(row.get("upperCircuit")), "lower_circuit": _num(row.get("lowerCircuit")),
-        "oi": int(float(row.get("opnInterest") or 0)),
-        "total_buy_qty": int(float(row.get("totBuyQuan") or 0)), "total_sell_qty": int(float(row.get("totSellQuan") or 0)),
-        "bids": [] if is_index else _depth_levels(d.get("buy")), "asks": [] if is_index else _depth_levels(d.get("sell")),
+        "ltp": _num(row.get("last_trade_price")), "open": _num(row.get("open_price")), "high": _num(row.get("high_price")),
+        "low": _num(row.get("low_price")), "prev_close": _num(row.get("prev_close_price")),
+        "week52_high": _num(row.get("yearly_high")), "week52_low": _num(row.get("yearly_low")),
+        "volume": int(row.get("volume_today") or 0), "avg_price": _num(row.get("average_price")),
+        "upper_circuit": _num(row.get("dpr_upper")), "lower_circuit": _num(row.get("dpr_lower")),
+        "oi": int(row.get("open_interest") or 0),
+        "total_buy_qty": int(row.get("total_buy_qty") or 0), "total_sell_qty": int(row.get("total_sell_qty") or 0),
+        "bids": [] if is_index else _depth_levels(row.get("best_buys")), "asks": [] if is_index else _depth_levels(row.get("best_sells")),
         "as_of": datetime.now(pricing.IST).isoformat(),
     }
 
@@ -314,9 +307,9 @@ def candles(symbol: str, timeframe: str = Query("15m"), exchange: str = "NSE",
     now = datetime.now(ZoneInfo("Asia/Kolkata")).replace(tzinfo=None)
     interval, start, end, rule = window_for(timeframe, now)
     try:
-        rows = angel.provider.get_candles(ex, token, interval, start, end)
+        rows = sahi.provider.get_candles(ex, token, interval, start, end)
     except ProviderError as e:
         raise HTTPException(e.code, str(e))
     data = rows_to_candles(rows, rule, "9h" if ex == "MCX" else "9h15min")
-    return {"symbol": label, "exchange": ex, "token": token, "timeframe": timeframe, "source": "Angel One SmartAPI",
-            "candles": [c.__dict__ for c in data], "status": angel.provider.status()}
+    return {"symbol": label, "exchange": ex, "token": token, "timeframe": timeframe, "source": "SAHI Trade API",
+            "candles": [c.__dict__ for c in data], "status": sahi.provider.status()}

@@ -40,27 +40,27 @@ class MarketDataProvider(Protocol):
     def get_candles(self, exchange: str, token: str, interval: str, start: datetime, end: datetime) -> list[list]: ...
 
 
-# timeframe -> (Angel interval, max days per request, lookback days we ask for, resample rule)
+# timeframe -> (SAHI candle size, max days per request, lookback days we ask for, resample rule).
+# SAHI serves 1m 3m 5m 15m 30m 1h 1d (at most 2500 candles a response, paged backwards); every other interval is resampled from one.
 TIMEFRAMES: dict[str, tuple[str, int, int, str | None]] = {
-    "1m": ("ONE_MINUTE", 30, 5, None),
-    "2m": ("ONE_MINUTE", 30, 5, "2min"),
-    "3m": ("THREE_MINUTE", 60, 10, None),
-    "5m": ("FIVE_MINUTE", 100, 20, None),
-    "10m": ("TEN_MINUTE", 100, 30, None),
-    "15m": ("FIFTEEN_MINUTE", 200, 60, None),
-    "25m": ("FIVE_MINUTE", 100, 20, "25min"),
-    "30m": ("THIRTY_MINUTE", 200, 90, None),
-    "75m": ("FIFTEEN_MINUTE", 200, 60, "75min"),
-    "125m": ("FIVE_MINUTE", 100, 20, "125min"),
-    "1h": ("ONE_HOUR", 400, 180, None),
-    "4h": ("ONE_HOUR", 400, 180, "240min"),
-    "1d": ("ONE_DAY", 2000, 730, None),
-    "1w": ("ONE_DAY", 2000, 1825, "W-FRI"),
-    "1M": ("ONE_DAY", 2000, 1950, "ME"),
+    "1m": ("1m", 5, 5, None),
+    "2m": ("1m", 5, 5, "2min"),
+    "3m": ("3m", 10, 10, None),
+    "5m": ("5m", 20, 20, None),
+    "10m": ("5m", 30, 30, "10min"),
+    "15m": ("15m", 60, 60, None),
+    "25m": ("5m", 20, 20, "25min"),
+    "30m": ("30m", 90, 90, None),
+    "75m": ("15m", 60, 60, "75min"),
+    "125m": ("5m", 20, 20, "125min"),
+    "1h": ("1h", 180, 180, None),
+    "4h": ("1h", 180, 180, "240min"),
+    "1d": ("1d", 730, 730, None),
+    "1w": ("1d", 1825, 1825, "W-FRI"),
+    "1M": ("1d", 1950, 1950, "ME"),
 }
-# native Angel intervals a custom "Nm" timeframe can be built from (largest first): (minutes, interval, max days, lookback)
-_BASES = [(60, "ONE_HOUR", 400, 180), (30, "THIRTY_MINUTE", 200, 90), (15, "FIFTEEN_MINUTE", 200, 60),
-          (10, "TEN_MINUTE", 100, 30), (5, "FIVE_MINUTE", 100, 20), (3, "THREE_MINUTE", 60, 10), (1, "ONE_MINUTE", 30, 5)]
+# native SAHI sizes a custom "Nm" timeframe can be built from (largest first): (minutes, size, max days, lookback)
+_BASES = [(60, "1h", 180, 180), (30, "30m", 90, 90), (15, "15m", 60, 60), (5, "5m", 20, 20), (3, "3m", 10, 10), (1, "1m", 5, 5)]
 MAX_CUSTOM_MINUTES = 375   # one NSE session
 
 

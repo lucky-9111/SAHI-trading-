@@ -1,13 +1,18 @@
+import json
+import threading
+import time
+import urllib.parse
 from datetime import datetime
-
-from app.database.session import SessionLocal
-from app.market_data import angel
-from app.market_data.angel import AngelProvider
-from app.market_data.instrument_master import sync_nse_equities
-from app.market_data.provider import NotConfigured, rows_to_candles, window_for
-from tests.test_instruments import ROWS
+from types import SimpleNamespace
 
 import pytest
+
+from app.database.session import SessionLocal
+from app.market_data import sahi
+from app.market_data.instrument_master import sync_nse_equities
+from app.market_data.provider import NotConfigured, ProviderError, RateLimited, rows_to_candles, window_for
+from app.market_data.sahi import SahiProvider
+from tests.test_instruments import ROWS
 
 DAILY = [
     ["2026-11-02T00:00:00+05:30", 100, 110, 95, 105, 1000],
@@ -15,6 +20,9 @@ DAILY = [
     ["2026-11-04T00:00:00+05:30", 118, 119, 90, 92, 3000],
     ["2026-11-09T00:00:00+05:30", 92, 99, 91, 98, 500],
 ]
+D1 = 1796096700000                      # 2026-12-01 09:15 IST in epoch ms
+SAHI_CANDLES = {"instrument_id": 2885, "size": "1d", "has_more": False,
+                "candles": [[D1, 137800, 138200, 137640, 138180, 426461], [D1 + 86400000, 138180, 139000, 138000, 138900, 1000]]}
 
 
 def test_rows_to_candles_sorted_deduped_ist_shift():
@@ -32,108 +40,171 @@ def test_weekly_resample_ohlcv():
 
 
 def test_window_respects_provider_limits():
-    for tf in ("1m", "5m", "15m", "30m", "1h", "1d", "1w", "1M"):
+    for tf in ("1m", "5m", "10m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"):
         _, s, e, _ = window_for(tf, datetime(2026, 11, 26))
         assert (e - s).days > 0
 
 
+class FakeSahi:
+    """Stands in for SAHI's two hosts: mints tokens and answers scripted GETs (status, body, headers) or raises."""
+
+    def __init__(self, script=None, mint=None, delay: float = 0.0):
+        self.script, self.mint = list(script or []), mint
+        self.calls: list[tuple[str, dict, str]] = []
+        self.mints = 0
+        self.delay = delay
+
+    def __call__(self, method, url, body, headers):
+        if url.endswith("/api/v1/apikeys/token"):
+            self.mints += 1
+            sent = json.loads(body)
+            assert sent["key_id"] == "key" and sent["secret"] == "sahi_sk_x" and sent["totp"].isdigit() and len(sent["totp"]) == 6
+            if self.mint:
+                return self.mint
+            return 200, {}, json.dumps({"access_token": f"tok{self.mints}", "token_type": "Bearer",
+                                        "expires_at": "2099-01-01T06:00:00+05:30", "scope": "marketdata.read"}).encode()
+        u = urllib.parse.urlparse(url)
+        self.calls.append((u.path, urllib.parse.parse_qs(u.query), headers.get("Authorization")))
+        if self.delay and "candles" in u.path:
+            time.sleep(self.delay)
+        item = self.script.pop(0) if self.script else (200, SAHI_CANDLES if "candles" in u.path else {"data": {}}, {})
+        if isinstance(item, Exception):
+            raise item
+        status, payload, hdrs = item
+        return status, hdrs, json.dumps(payload).encode()
+
+
+KEYS = SimpleNamespace(sahi_key_id="key", sahi_secret="sahi_sk_x", sahi_totp_secret="JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP")
+
+
+@pytest.fixture()
+def fake(monkeypatch):
+    monkeypatch.setattr(sahi, "get_settings", lambda: KEYS)
+    monkeypatch.setattr(sahi, "GAPS", {})
+    monkeypatch.setattr(sahi, "RATE_RETRY_WAITS", (0, 0))
+
+    def make(script=None, **kw):
+        f = FakeSahi(script, **kw)
+        return SahiProvider(transport=f), f
+    return make
+
+
 def test_provider_not_configured(monkeypatch):
-    monkeypatch.setattr(AngelProvider, "configured", staticmethod(lambda: False))
-    p = AngelProvider()
+    monkeypatch.setattr(sahi, "get_settings", lambda: SimpleNamespace(sahi_key_id="", sahi_secret="", sahi_totp_secret=""))
+    p = SahiProvider(transport=FakeSahi())
     assert p.status()["state"] == "DISCONNECTED"
     with pytest.raises(NotConfigured):
-        p.get_candles("NSE", "2885", "ONE_DAY", datetime(2026, 1, 1), datetime(2026, 2, 1))
+        p.quotes(["2885"])
 
 
-class FakeClient:
-    def __init__(self):
-        self.logins, self.fail_once = 0, True
-
-    def generateSession(self, *a):
-        self.logins += 1
-        return {"status": True}
-
-    def getCandleData(self, params):
-        if self.fail_once:
-            self.fail_once = False
-            return {"status": False, "errorcode": "AG8002", "message": "Invalid Token"}
-        return {"status": True, "data": DAILY}
+def test_token_minted_once_and_reused(fake):
+    p, f = fake([(200, {"data": {"2885": {"last_trade_price": 139620}}}, {})] * 2)
+    assert p.quotes(["2885", "x", "2885"]) == {"2885": {"last_trade_price": 139620}}   # non-numeric ids dropped, duplicates merged
+    p.quotes(["2885"])
+    assert f.mints == 1 and all(c[2] == "Bearer tok1" for c in f.calls)
+    assert f.calls[0][1]["i"] == ["2885"]
+    assert p.status()["state"] == "CONNECTED"
 
 
-def test_provider_relogs_in_on_expired_token(monkeypatch):
-    monkeypatch.setattr(AngelProvider, "configured", staticmethod(lambda: True))
-    fake = FakeClient()
-    p = AngelProvider(client_factory=lambda: fake)
-    monkeypatch.setattr("app.market_data.angel.MIN_CALL_GAP", 0)
-    import pyotp
-    monkeypatch.setattr(pyotp, "TOTP", lambda s: type("T", (), {"now": lambda self: "123456"})())
-    rows = p.get_candles("NSE", "2885", "ONE_DAY", datetime(2026, 1, 1), datetime(2026, 2, 1))
-    assert len(rows) == 4 and fake.logins == 2
-    assert p.status()["state"] == "DELAYED"  # never LIVE for historical data
+def test_expired_token_is_reminted_once(fake):
+    p, f = fake([(401, {"error": {"code": "UNAUTHORIZED", "message": "token expired"}}, {}),
+                 (200, {"data": {"2885": {"last_trade_price": 1}}}, {})])
+    assert "2885" in p.quotes(["2885"])
+    assert f.mints == 2 and f.calls[-1][2] == "Bearer tok2"
 
 
-class ScriptedClient:
-    """Answers getCandleData from a script: a dict is returned, an Exception is raised."""
-    def __init__(self, script):
-        self.script, self.calls = list(script), 0
-
-    def generateSession(self, *a):
-        return {"status": True}
-
-    def getCandleData(self, params):
-        self.calls += 1
-        r = self.script.pop(0) if self.script else {"status": True, "data": DAILY}
-        if isinstance(r, Exception):
-            raise r
-        return r
+def test_refused_mint_is_not_retried_in_a_loop(fake):
+    p, f = fake(mint=(401, {}, json.dumps({"error": {"code": "InvalidTotp", "message": "bad code"}, "server_time": "12:00:00"}).encode()))
+    with pytest.raises(ProviderError, match="InvalidTotp.*clock"):
+        p.quotes(["2885"])
+    with pytest.raises(ProviderError):
+        p.quotes(["2885"])
+    assert f.mints == 1                                   # 100 mints a day: a refused key is not hammered
 
 
-def _scripted(monkeypatch, script):
-    monkeypatch.setattr(AngelProvider, "configured", staticmethod(lambda: True))
-    for name in ("MIN_CALL_GAP", "HIST_CALL_GAP"):
-        monkeypatch.setattr(f"app.market_data.angel.{name}", 0)
-    monkeypatch.setattr("app.market_data.angel.RATE_RETRY_WAITS", (0, 0))
-    import pyotp
-    monkeypatch.setattr(pyotp, "TOTP", lambda s: type("T", (), {"now": lambda self: "123456"})())
-    fake = ScriptedClient(script)
-    return AngelProvider(client_factory=lambda: fake), fake
+def test_rate_limit_is_retried(fake):
+    p, f = fake([(429, {"error": {"code": "RATE_LIMITED"}}, {"Retry-After": "1"}), (429, {}, {}), (200, SAHI_CANDLES, {})])
+    assert len(p.get_candles("NSE", "2885", "1d", datetime(2026, 1, 1), datetime(2026, 2, 1))) == 2
+    assert len(f.calls) == 3
 
 
-ACCESS_RATE = Exception("Couldn't parse the JSON response received from the server: b'Access denied because of exceeding access rate'")
+def test_candles_in_rupees_and_ist(fake):
+    p, f = fake()
+    rows = p.get_candles("NSE", "2885", "1d", datetime(2026, 12, 1, 9, 15), datetime(2026, 12, 3, 15, 30))
+    assert rows[0] == ["2026-12-01T09:15:00+05:30", 1378.0, 1382.0, 1376.4, 1381.8, 426461]
+    q = f.calls[0][1]
+    assert q["instrument_id"] == ["2885"] and q["size"] == ["1d"] and q["from"] == [str(D1)]   # naive datetimes are IST
+    assert rows_to_candles(rows)[0].time == D1 // 1000 + 19800                                     # 09:15 IST wall clock, as the chart reads it
 
 
-def test_rate_limit_detection():
-    from app.market_data.angel import is_rate_limit
-    assert is_rate_limit(str(ACCESS_RATE))
-    assert is_rate_limit("Too many requests", "AB1021") and is_rate_limit("", "AB1004")
-    assert not is_rate_limit("Failed to generate session") and not is_rate_limit("Invalid symboltoken", "AB1018")
+def test_candles_page_backwards(fake):
+    p, f = fake([(200, {"candles": [[D1 + 60000, 2, 2, 2, 2, 1]], "has_more": True}, {}),
+                 (200, {"candles": [[D1, 1, 1, 1, 1, 1]], "has_more": False}, {})])
+    rows = p.get_candles("NSE", "2885", "1m", datetime(2026, 12, 1), datetime(2026, 12, 2))
+    assert [r[1] for r in rows] == [0.01, 0.02]
+    assert f.calls[1][1]["to"] == [str(D1 + 60000 - 1)]
 
 
-def test_candles_retry_through_rate_limits(monkeypatch):
-    p, fake = _scripted(monkeypatch, [ACCESS_RATE, {"status": False, "errorcode": "AB1021", "message": "Too many requests"}])
-    assert len(p.get_candles("NSE", "2885", "ONE_DAY", datetime(2026, 1, 1), datetime(2026, 2, 1))) == 4
-    assert fake.calls == 3
+def test_candles_cache_survives_the_clock_moving(fake):
+    p, f = fake()
+    p.get_candles("NSE", "2885", "1d", datetime(2026, 1, 1, 9, 15), datetime(2026, 2, 1, 10, 1))
+    p.get_candles("NSE", "2885", "1d", datetime(2026, 1, 1, 9, 16), datetime(2026, 2, 1, 10, 2))  # a minute later
+    assert len(f.calls) == 1
 
 
-def test_candles_cache_survives_the_clock_moving(monkeypatch):
-    p, fake = _scripted(monkeypatch, [])
-    p.get_candles("NSE", "2885", "ONE_DAY", datetime(2026, 1, 1, 9, 15), datetime(2026, 2, 1, 10, 1))
-    p.get_candles("NSE", "2885", "ONE_DAY", datetime(2026, 1, 1, 9, 16), datetime(2026, 2, 1, 10, 2))  # a minute later
-    assert fake.calls == 1
+def test_candles_serve_last_good_copy_while_failing(fake):
+    p, f = fake([(200, SAHI_CANDLES, {})] + [(429, {}, {})] * 3 + [ProviderError("Request failed: timed out")])
+    p.get_candles("NSE", "2885", "1d", datetime(2026, 1, 1), datetime(2026, 2, 1))
+    p._cache.clear()                                       # the fresh cache expired
+    assert len(p.get_candles("NSE", "2885", "1d", datetime(2026, 1, 1), datetime(2026, 2, 1))) == 2   # rate limited: old copy
+    p._cache.clear()
+    assert len(p.get_candles("NSE", "2885", "1d", datetime(2026, 1, 1), datetime(2026, 2, 1))) == 2   # dropped call: old copy
+    f.script = [(429, {}, {})] * 3
+    with pytest.raises(RateLimited):                       # nothing good to fall back on for another instrument
+        p.get_candles("NSE", "1594", "1d", datetime(2026, 1, 1), datetime(2026, 2, 1))
 
 
-def test_candles_serve_last_good_copy_while_rate_limited(monkeypatch):
-    from app.market_data.provider import RateLimited
-    p, fake = _scripted(monkeypatch, [{"status": True, "data": DAILY}] + [ACCESS_RATE] * 6)
-    p.get_candles("NSE", "2885", "ONE_DAY", datetime(2026, 1, 1), datetime(2026, 2, 1))
-    p._candle_cache.clear()  # the fresh cache expired
-    assert len(p.get_candles("NSE", "2885", "ONE_DAY", datetime(2026, 1, 1), datetime(2026, 2, 1))) == 4
-    with pytest.raises(RateLimited):  # nothing good to fall back on for another instrument
-        p.get_candles("NSE", "1594", "ONE_DAY", datetime(2026, 1, 1), datetime(2026, 2, 1))
+def test_oi_history_from_candles(fake):
+    p, f = fake([(200, {"candles": [[D1, 1385, 1385, 1385, 1385, 0, 230300]], "has_more": False}, {})])
+    assert p.get_oi_history("NFO", "2063524", "5m", datetime(2026, 12, 1), datetime(2026, 12, 2)) == [
+        {"time": "2026-12-01T09:15:00+05:30", "oi": 230300}]
+    assert f.calls[0][1]["oi"] == ["true"]
+
+
+def test_ltp_and_option_chain(fake):
+    p, f = fake([(200, {"data": {"10854": {"last_trade_price": 2564850, "last_trade_time": None}}}, {}),
+                 (200, {"underlying_id": 372387, "expiry": "2026-12-29", "last_price": 21810, "strikes": []}, {})])
+    assert str(p.get_ltp("NSE", "10854")) == "25648.5"
+    assert p.option_chain("372387")["last_price"] == 21810
+    assert p.option_chain("372387")["last_price"] == 21810   # cached for a few seconds
+    assert len(f.calls) == 2
+
+
+def test_prices_paused_until_ids_are_sahi(fake):
+    p, f = fake()
+    p.ids_ready = False                                    # the master still holds the previous provider's tokens
+    with pytest.raises(ProviderError, match="being updated"):
+        p.quotes(["2885"])
+    with pytest.raises(ProviderError):
+        p.get_candles("NSE", "2885", "1d", datetime(2026, 1, 1), datetime(2026, 2, 1))
+    assert f.calls == []
+
+
+def test_slow_call_does_not_block_other_endpoints(fake):
+    """A hanging candle request must not hold up a quote started meanwhile (per-endpoint spacing, network outside the lock)."""
+    p, f = fake(delay=0.6)
+    done: list[str] = []
+    t = threading.Thread(target=lambda: (p.get_candles("NSE", "2885", "1d", datetime(2026, 1, 1), datetime(2026, 2, 1)), done.append("slow")))
+    t.start()
+    time.sleep(0.1)
+    p.quotes(["2885"])
+    done.append("quick")
+    t.join()
+    assert done == ["quick", "slow"]
 
 
 def test_candles_endpoint_503_when_unconfigured(client, auth, monkeypatch):
-    monkeypatch.setattr(AngelProvider, "configured", staticmethod(lambda: False))
+    monkeypatch.setattr(sahi, "get_settings", lambda: SimpleNamespace(sahi_key_id="", sahi_secret="", sahi_totp_secret=""))
     with SessionLocal() as db:
         sync_nse_equities(db, ROWS)
     r = client.get("/api/market/candles", params={"symbol": "TCS", "timeframe": "1d"}, headers=auth)
@@ -141,42 +212,16 @@ def test_candles_endpoint_503_when_unconfigured(client, auth, monkeypatch):
     assert client.get("/api/market/candles", params={"symbol": "NOPE"}, headers=auth).status_code == 404
     assert client.get("/api/market/candles", params={"symbol": "TCS", "timeframe": "9x"}, headers=auth).status_code == 422
     assert client.get("/api/market/status", headers=auth).json()["state"] == "DISCONNECTED"
-    assert angel.provider is not None
-
-
-def test_failed_candle_call_serves_last_good_chart(monkeypatch):
-    p, fake = _scripted(monkeypatch, [{"status": True, "data": DAILY}, TimeoutError("read timed out")])
-    first = p.get_candles("NSE", "2885", "FIVE_MINUTE", datetime(2026, 1, 1), datetime(2026, 1, 2, 10, 0))
-    p._candle_cache.clear()                                     # the fresh cache has run out
-    again = p.get_candles("NSE", "2885", "FIVE_MINUTE", datetime(2026, 1, 1), datetime(2026, 1, 2, 10, 5))
-    assert again == first and fake.calls == 2                   # the dropped call did not become an error
-
-
-def test_slow_call_does_not_block_other_calls(monkeypatch):
-    """A hanging candle request must not hold the provider lock: a quote started meanwhile finishes first."""
-    import threading
-    import time as _t
-    p, fake = _scripted(monkeypatch, [])
-    p._ensure = lambda: setattr(p, "_client", fake)
-    started, done = threading.Event(), []
-
-    def slow(c):
-        started.set(); _t.sleep(0.6); done.append("slow"); return {"status": True, "data": []}
-
-    t = threading.Thread(target=lambda: p._request_once(slow, "candles"))
-    t.start(); started.wait(1)
-    p._request_once(lambda c: (done.append("quick"), {"status": True})[1], "quote")
-    t.join()
-    assert done == ["quick", "slow"]
 
 
 def test_timeframes_listed_and_custom():
     from app.market_data.provider import timeframe_spec
-    assert timeframe_spec("10m")[0] == "TEN_MINUTE" and timeframe_spec("10m")[3] is None
-    assert timeframe_spec("75m") == ("FIFTEEN_MINUTE", 200, 60, "75min")
-    assert timeframe_spec("7m")[0] == "ONE_MINUTE" and timeframe_spec("7m")[3] == "7min"      # custom from 1m
-    assert timeframe_spec("45m")[0] == "FIFTEEN_MINUTE" and timeframe_spec("45m")[3] == "45min"
-    assert timeframe_spec("120m")[0] == "ONE_HOUR"
+    assert timeframe_spec("5m") == ("5m", 20, 20, None)
+    assert timeframe_spec("10m") == ("5m", 30, 30, "10min")                 # SAHI has no 10m: two 5m candles
+    assert timeframe_spec("75m") == ("15m", 60, 60, "75min")
+    assert timeframe_spec("7m")[0] == "1m" and timeframe_spec("7m")[3] == "7min"      # custom from 1m
+    assert timeframe_spec("45m")[0] == "15m" and timeframe_spec("45m")[3] == "45min"
+    assert timeframe_spec("120m")[0] == "1h"
     assert timeframe_spec("0m") is None and timeframe_spec("400m") is None and timeframe_spec("abc") is None
 
 

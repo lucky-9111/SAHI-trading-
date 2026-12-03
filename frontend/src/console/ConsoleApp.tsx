@@ -1,7 +1,7 @@
 import { Route, Routes } from "react-router-dom";
 import { AdminAnnouncements, AdminAudit, AdminCalendar, AdminOverview, AdminUsers } from "./AdminPages";
 import ConsoleLayout from "./ConsoleLayout";
-import { DevAngel, DevErrors, DevHealth, DevInfo, DevLogins, DevLogs, DevRoles, DevSessions, DevSwitches } from "./DevPages";
+import { DevBroker, DevErrors, DevHealth, DevInfo, DevLogins, DevLogs, DevRoles, DevSessions, DevSwitches } from "./DevPages";
 
 /** Admin and developer consoles: loaded on demand, so traders never download this code. */
 export default function ConsoleApp({ kind }: { kind: "admin" | "dev" }) {
@@ -19,7 +19,7 @@ export default function ConsoleApp({ kind }: { kind: "admin" | "dev" }) {
     <Routes>
       <Route element={<ConsoleLayout kind="dev" />}>
         <Route index element={<DevHealth />} />
-        <Route path="angel" element={<DevAngel />} />
+        <Route path="broker" element={<DevBroker />} />
         <Route path="errors" element={<DevErrors />} />
         <Route path="switches" element={<DevSwitches />} />
         <Route path="sessions" element={<DevSessions />} />

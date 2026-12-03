@@ -1,8 +1,8 @@
 """Options analytics of an underlying and expiry: summary (LTP, future, OI support / resistance, max pain, India VIX, ATM IV),
 open interest by strike, change in OI, and the ATM straddle / PCR / ATM IV through time.
 
-The summary is quick (quotes only). The history needs the broker's OI history and candles of 11 strikes (~25 slow historical
-calls the first time), so it is a separate request, cached for two minutes per underlying and expiry."""
+The summary is quick (quotes only). The history needs the broker's OI history and candles of 11 strikes (~25 candle
+calls the first time, two a second), so it is a separate request, cached for two minutes per underlying and expiry."""
 import threading
 import time
 from datetime import date, datetime, timedelta
@@ -13,10 +13,10 @@ from sqlalchemy.orm import Session
 
 from app.analytics import chain_analytics as ca
 from app.api.deps import current_user
-from app.api.derivatives import INDEX_UNDERLYINGS, _contracts, atm_reference
-from app.api.market import INDEX_BY_KEY
+from app.api.derivatives import INDEX_UNDERLYINGS, _contracts, atm_reference, option_quotes
+from app.api.market import INDEX_BY_KEY, INDIA_VIX
 from app.database.session import get_db
-from app.market_data import angel
+from app.market_data import sahi
 from app.market_data.provider import ProviderError, rows_to_candles
 from app.models import User
 from app.models.market import Instrument
@@ -24,7 +24,7 @@ from app.trading import pricing
 
 router = APIRouter(prefix="/api/derivatives", tags=["analytics"])
 WINDOW = 5                       # strikes on each side of ATM: 11 strikes, like the broker's analytics
-VIX = ("NSE", "99926017")        # India VIX index token
+VIX = INDIA_VIX                  # (exchange, SAHI id) of India VIX
 HISTORY_TTL = 120.0
 LOOKBACK_DAYS = 4                # covers a weekend / holiday back to the previous session
 SPAN_MINUTES = 24 * 60 + 35      # charts show the last 24 h 35 min (previous day 14:55 -> today 15:30)
@@ -86,11 +86,9 @@ def summary(underlying: str, expiry: date = Query(...), _: User = Depends(curren
     ref = float(fut_px) if fut_px else spot
     atm, near = _window(contracts, ref, WINDOW)
     shown = [c for c in contracts if c.strike in near]
-    try:
-        oq = pricing.get_quotes([(c.exchange, c.token) for c in shown])
-    except pricing.PriceUnavailable:
-        oq = {}
+    oq, ivs = option_quotes(db, u, expiry, shown)        # SAHI's option chain: OI and implied volatility of every leg
     by = {(c.strike, c.option_type): oq.get((c.exchange, c.token)) for c in shown}
+    iv_by = {(c.strike, c.option_type): ivs.get((c.exchange, c.token)) for c in shown}
     oi_of = lambda k, t: (by.get((k, t)).oi if by.get((k, t)) else 0)  # noqa: E731
     rows = [{"strike": float(k), "call_oi": oi_of(k, "CE"), "put_oi": oi_of(k, "PE")} for k in near]
     tc, tp = sum(r["call_oi"] for r in rows), sum(r["put_oi"] for r in rows)
@@ -100,8 +98,11 @@ def summary(underlying: str, expiry: date = Query(...), _: User = Depends(curren
     support = max(band, key=lambda r: r["put_oi"])["strike"] if any(r["put_oi"] for r in band) else None
     atm_k = next((k for k in near if float(k) == atm), None)
     ce, pe = by.get((atm_k, "CE")), by.get((atm_k, "PE"))
+    # ATM IV: the broker's own implied volatility of the ATM call and put; our Black-Scholes estimate when it sends none
+    broker_ivs = [v for v in (iv_by.get((atm_k, "CE")), iv_by.get((atm_k, "PE"))) if v]
     now_ist = (datetime.now(pricing.IST).replace(tzinfo=None) - datetime(1970, 1, 1)).total_seconds()
-    iv = ca.atm_iv(spot, atm, float(ce.ltp) if ce else None, float(pe.ltp) if pe else None, ca.years_to_expiry(expiry, now_ist)) if atm else None
+    iv = round(sum(broker_ivs) / len(broker_ivs), 2) if broker_ivs else (
+        ca.atm_iv(spot, atm, float(ce.ltp) if ce else None, float(pe.ltp) if pe else None, ca.years_to_expiry(expiry, now_ist)) if atm else None)
     return {
         "underlying": u, "expiry": expiry.isoformat(),
         "spot": {"ltp": spot, "pct": _pct(spot_q)},
@@ -126,7 +127,7 @@ def _build_history(db: Session, u: str, expiry: date) -> dict:
 
     def candles(ex: str, tok: str):
         try:
-            return rows_to_candles(angel.provider.get_candles(ex, tok, "FIVE_MINUTE", start, now))
+            return rows_to_candles(sahi.provider.get_candles(ex, tok, "5m", start, now))
         except ProviderError:
             return []
 
@@ -142,7 +143,7 @@ def _build_history(db: Session, u: str, expiry: date) -> dict:
     oi_series: dict[tuple, ca.Series] = {}
     for c in near_cs:
         try:
-            pts = angel.provider.get_oi_history(c.exchange, c.token, "FIVE_MINUTE", start, now)
+            pts = sahi.provider.get_oi_history(c.exchange, c.token, "5m", start, now)
         except ProviderError:
             continue
         if pts:

@@ -30,10 +30,16 @@ async def lifespan(_: FastAPI):
     ensure_columns()
     if not os.environ.get("DISABLE_AUTO_SYNC"):
         from app.database.session import SessionLocal
-        from app.market_data.instrument_master import needs_sync
+        from app.market_data import sahi
+        from app.market_data.instrument_master import count_instruments, ids_ready, needs_sync
 
         with SessionLocal() as db:
             empty = needs_sync(db)
+            migrating = count_instruments(db) > 0 and not ids_ready(db)
+        if migrating:
+            # the token column still holds the previous provider's ids: price nothing until SAHI's master has replaced them
+            sahi.provider.ids_ready = False
+            logging.getLogger(__name__).warning("instrument ids are from another provider: prices are paused until SAHI's master is synced")
         if empty:
             instruments.start_sync_if_needed()
     stop = threading.Event()

@@ -14,7 +14,7 @@
 #                 automatically), verify it, exit non-zero so the GitHub deployment is marked failed
 #
 # The live service is stopped only between steps 4 and 5: old and new backends never run together, so the
-# in-process price loop and Angel One websocket are never duplicated. Expected downtime: a few seconds.
+# in-process price loop and SAHI tick stream are never duplicated. Expected downtime: a few seconds.
 set -Eeuo pipefail
 umask 022
 SAHI_TAG=deploy

@@ -74,7 +74,7 @@ if [[ ! -f /etc/sahi/sahi.env ]]; then
   secret=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')
   legacy=/opt/sahi/backend/.env
   get_legacy() { [[ -f $legacy ]] && grep -E "^$1=" "$legacy" | tail -n1 | cut -d= -f2- | tr -d '\r' || true; }
-  # keep the legacy SECRET_KEY if it is strong (users stay logged in) and the Angel One credentials
+  # keep the legacy SECRET_KEY if it is strong (users stay logged in) and the SAHI API keys
   old_secret=$(get_legacy SECRET_KEY)
   (( ${#old_secret} >= 32 )) && secret=$old_secret
   umask 027
@@ -86,10 +86,10 @@ if [[ ! -f /etc/sahi/sahi.env ]]; then
     echo "CORS_ORIGINS=http://$PUBLIC_HOST"
     echo "TRUSTED_HOSTS=$PUBLIC_HOST"
     echo "FEED_MODE=live"
-    for k in ANGEL_API_KEY ANGEL_CLIENT_CODE ANGEL_PASSWORD ANGEL_TOTP_SECRET; do echo "$k=$(get_legacy $k)"; done
+    for k in SAHI_KEY_ID SAHI_SECRET SAHI_TOTP_SECRET; do echo "$k=$(get_legacy $k)"; done
   } >/etc/sahi/sahi.env
   umask 022
-  log "/etc/sahi/sahi.env written (values not shown; Angel One keys copied from $legacy if it existed)"
+  log "/etc/sahi/sahi.env written (values not shown; SAHI API keys copied from $legacy if it existed)"
 fi
 chown root:sahi /etc/sahi/sahi.env
 chmod 0640 /etc/sahi/sahi.env

@@ -50,7 +50,7 @@ UI follows a light, SAHI-style design (white, black pill buttons, green/red P&L)
 |---|---|---|
 | 1 | Setup, DB, auth, base UI, dashboard | **Done** |
 | 2 | Funds ledger, reset account | Partly done (ledger, deposit, withdraw, multi-portfolio; no reset yet) |
-| 3 | Instruments, Angel One market data, charts | **Done** except RSI, Bollinger, drawing tools, live tick feed |
+| 3 | Instruments, SAHI market data, charts | **Done** except RSI, Bollinger, drawing tools, live tick feed |
 | 4 | Orders, execution engine, order/trade book | **Done** (market/limit, charges estimate, risk checks). No slippage yet |
 | 5 | Positions, SL/target, partial exit | **Done**. No trailing SL, no separate Holdings, no 15:20 auto square-off |
 | Swing product, Futures, Options | | **Done** (lots, option chain, charges, approximate margin; expiry settlement is approximate; no strategies/spreads) |

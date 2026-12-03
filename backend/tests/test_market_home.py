@@ -4,40 +4,30 @@ import pytest
 
 from app.api.market import trend_label
 from app.database.session import SessionLocal
-from app.market_data import angel
+from app.market_data import sahi
 from app.market_data.instrument_master import sync_nse_equities
 from app.trading import pricing
 from tests.conftest import register
+from tests.sahi_fake import install_quotes, quote_row
 from tests.test_instruments import ROWS
 
 FEED = {
-    "99926000": {"exchange": "NSE", "symbolToken": "99926000", "ltp": 25884.5, "close": 25819.25, "netChange": 65.25,
-                 "percentChange": 0.25, "tradeVolume": 0},
-    "2885": {"exchange": "NSE", "symbolToken": "2885", "ltp": 1396.2, "close": 1373.9, "netChange": 22.3,
-             "percentChange": 1.62, "tradeVolume": 20028816},
-    "11536": {"exchange": "NSE", "symbolToken": "11536", "ltp": 2640.3, "close": 2517.3, "netChange": 123.0,
-              "percentChange": 4.89, "tradeVolume": 5534593},
+    "10854": quote_row(25884.5, 25819.25),                        # NIFTY 50 (its SAHI id)
+    "2885": quote_row(1396.2, 1373.9, volume=20028816),           # RELIANCE (test id)
+    "11536": quote_row(2640.3, 2517.3, volume=5534593),           # TCS
 }
 
 
 @pytest.fixture()
 def feed(monkeypatch):
     pricing._qcache.clear()
-    calls = {"n": 0}
-
-    def fake(exchange_tokens):
-        calls["n"] += 1
-        return [FEED[t] for toks in exchange_tokens.values() for t in toks if t in FEED]
-
-    monkeypatch.setattr(angel.provider, "get_market_data", fake)
-    return calls
+    return install_quotes(monkeypatch, FEED)
 
 
 @pytest.fixture()
 def seeded(client):
     with SessionLocal() as db:
-        sync_nse_equities(db, ROWS + [
-            {"token": "2885", "symbol": "RELIANCE-EQ", "name": "RELIANCE", "lotsize": "1", "exch_seg": "NSE", "tick_size": "5"}])
+        sync_nse_equities(db, ROWS)
 
 
 def test_trend_labels():
@@ -56,14 +46,13 @@ def test_overview_returns_real_provider_numbers(client, auth, feed):
 def test_quotes_are_cached_to_protect_rate_limit(client, auth, feed):
     client.get("/api/market/overview", headers=auth)
     client.get("/api/market/overview", headers=auth)
-    assert feed["n"] == 2  # one NSE batch + one BSE batch; the second request is served from cache
+    assert feed["n"] == 1  # one batched call for every exchange; the second request is served from cache
 
 
-def test_overview_503_when_provider_down(client, auth, monkeypatch):
-    pricing._qcache.clear()
-    monkeypatch.setattr(angel.AngelProvider, "configured", staticmethod(lambda: False))
+def test_overview_503_when_provider_down(client, auth):
+    pricing._qcache.clear()                                    # the test environment has no SAHI keys
     r = client.get("/api/market/overview", headers=auth)
-    assert r.status_code == 503 and "credentials" in r.json()["detail"]
+    assert r.status_code == 503 and "SAHI API keys are not set" in r.json()["detail"]
 
 
 def test_stock_list_skips_unknown_symbols(client, auth, feed, seeded):
@@ -96,39 +85,33 @@ def test_multiple_watchlists_and_separation(client, auth, seeded):
     assert client.delete(f"/api/watchlists/{wid}", headers=auth).status_code == 204
 
 
-def test_watchlist_without_prices_still_lists_stocks(client, auth, seeded, monkeypatch):
-    pricing._qcache.clear()
-    monkeypatch.setattr(angel.AngelProvider, "configured", staticmethod(lambda: False))
+def test_watchlist_without_prices_still_lists_stocks(client, auth, seeded):
+    pricing._qcache.clear()                                    # no SAHI keys in tests: no prices
     wid = client.get("/api/watchlists", headers=auth).json()[0]["id"]
     client.post(f"/api/watchlists/{wid}/items", json={"symbol": "TCS"}, headers=auth)
     w = client.get("/api/watchlists", headers=auth).json()[0]
     assert w["prices_available"] is False and w["items"][0]["ltp"] is None
 
 
-FULL_ROW = {"exchange": "NSE", "symbolToken": "2885", "ltp": 1396.2, "open": 1380, "high": 1401.5, "low": 1375.1, "close": 1373.9,
-            "netChange": 22.3, "percentChange": 1.62, "tradeVolume": 20028816, "avgPrice": 1390.12, "52WeekHigh": 1608.8,
-            "52WeekLow": 1114.85, "upperCircuit": 1511.25, "lowerCircuit": 1236.55, "opnInterest": 0,
-            "totBuyQuan": 950693, "totSellQuan": 2012596,
-            "depth": {"buy": [{"price": 1396.1, "quantity": 367, "orders": 4}, {"price": 0, "quantity": 0, "orders": 0}],
-                      "sell": [{"price": 1396.3, "quantity": 6, "orders": 1}]}}
+# a SAHI full quote (paise), as GET /v1/marketdata/quotes returns it
+FULL_ROW = {"last_trade_price": 139620, "last_trade_time": 1796293758000, "last_trade_qty": 10, "volume_today": 20028816,
+            "average_price": 139012, "open_price": 138000, "high_price": 140150, "low_price": 137510, "prev_close_price": 137390,
+            "dpr_upper": 151125, "dpr_lower": 123655, "yearly_high": 160880, "yearly_low": 111485, "prev_open_interest": None,
+            "open_interest": None, "best_buys": [{"price": 139610, "qty": 367, "num_orders": 4}],
+            "best_sells": [{"price": 139630, "qty": 6, "num_orders": 1}], "total_buy_qty": 950693, "total_sell_qty": 2012596}
 
 
 def test_snapshot_depth_and_ranges(client, auth, seeded, monkeypatch):
     from app.api import market
     market._snap_cache.clear()
-    calls = {"n": 0}
-
-    def fake(exchange_tokens):
-        calls["n"] += 1
-        return [FULL_ROW]
-
-    monkeypatch.setattr(angel.provider, "get_market_data", fake)
+    calls = install_quotes(monkeypatch, {"2885": FULL_ROW})
     r = client.get("/api/market/snapshot/reliance", headers=auth)
     assert r.status_code == 200
     d = r.json()
-    assert d["week52_high"] == 1608.8 and d["low"] == 1375.1 and d["total_buy_qty"] == 950693
+    assert d["week52_high"] == 1608.8 and d["low"] == 1375.1 and d["total_buy_qty"] == 950693 and d["upper_circuit"] == 1511.25
     assert d["bids"][0] == {"price": 1396.1, "qty": 367, "orders": 4}
-    assert d["bids"][1] == {"price": None, "qty": 0, "orders": 0}   # an empty level stays empty
+    assert d["bids"][1] == {"price": None, "qty": 0, "orders": 0}   # padded to 5 levels with empty ones
+    assert len(d["bids"]) == 5 and len(d["asks"]) == 5
     assert d["asks"][0]["qty"] == 6 and d["oi"] == 0 and not d["is_index"]
     client.get("/api/market/snapshot/RELIANCE", headers=auth)
     assert calls["n"] == 1                                          # cached
@@ -148,16 +131,17 @@ def test_quotes_survive_a_dropped_broker_call(monkeypatch):
     import time as _t
     from app.market_data.provider import ProviderError
     pricing._qcache.clear()
-    monkeypatch.setattr(angel.provider, "get_market_data", lambda et: [FEED["2885"]])
+    install_quotes(monkeypatch, {"2885": FEED["2885"]})
     first = pricing.get_quotes([("NSE", "2885")])
+    assert (first[("NSE", "2885")].ltp, first[("NSE", "2885")].change, str(first[("NSE", "2885")].pct)) == (Decimal("1396.2"), Decimal("22.3"), "1.62")
     # 20 s later the fresh cache has run out and the broker times out: the 20 s old quote is shown
     ts, q = pricing._qcache[("NSE", "2885")]
     pricing._qcache[("NSE", "2885")] = (ts - 20, q)
 
-    def down(et):
+    def down(tokens):
         raise ProviderError("Request failed: ConnectTimeout")
 
-    monkeypatch.setattr(angel.provider, "get_market_data", down)
+    monkeypatch.setattr(sahi.provider, "quotes", down)
     assert pricing.get_quotes([("NSE", "2885")]) == first
     # older than a minute: no longer shown
     pricing._qcache[("NSE", "2885")] = (_t.time() - 120, q)

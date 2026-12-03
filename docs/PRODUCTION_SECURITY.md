@@ -4,7 +4,7 @@
 
 | Secret | Location | Never in |
 |---|---|---|
-| Angel One API key / client code / password / TOTP secret | `/etc/sahi/sahi.env` on the server (`root:sahi`, 0640) | Git, GitHub, frontend, logs |
+| SAHI API key id / secret / TOTP secret | `/etc/sahi/sahi.env` on the server (`root:sahi`, 0640) | Git, GitHub, frontend, logs |
 | `SECRET_KEY` (JWT signing) | same file | same |
 | CI deploy SSH private key | GitHub environment secret `EC2_SSH_KEY` | the server, Git |
 | EC2 admin key (`.pem`) | your PC only | GitHub, the server |
@@ -47,7 +47,7 @@ token to an `HttpOnly; Secure; SameSite=Strict` cookie is a possible future chan
 - nginx: `server_tokens off`, CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`,
   `Cross-Origin-Opener-Policy`, 1 MB body limit, timeouts, hidden files denied, **login/register rate limit**
   (10/min per IP, burst 5 → HTTP 429).
-- Journald capped at 500 MB; SmartAPI log folders deleted after 30 days.
+- Journald capped at 500 MB.
 
 Recommended extra steps (manual): SSH hardening + `unattended-upgrades` + `fail2ban`
 ([AWS_EC2_SETUP.md](AWS_EC2_SETUP.md#ssh-hardening-recommended-on-any-server)), Elastic IP, EBS snapshots, off-server
@@ -67,7 +67,7 @@ backups, and closing port 22 to the internet with the optional OIDC setup in [CI
 
 | Alert | Where | What to do |
 |---|---|---|
-| **gitleaks / repo hygiene** finds a secret | Security workflow fails | Treat the secret as compromised: **rotate it first** (new Angel One API key/password, new `SECRET_KEY`, new deploy key), then remove the file (`git rm --cached`), and if it is in history, rewrite history (`git filter-repo`) and force-push with the maintainer's agreement. Removing it from the latest commit alone is not enough. |
+| **gitleaks / repo hygiene** finds a secret | Security workflow fails | Treat the secret as compromised: **rotate it first** (revoke the SAHI API key and create a new one, new `SECRET_KEY`, new deploy key), then remove the file (`git rm --cached`), and if it is in history, rewrite history (`git filter-repo`) and force-push with the maintainer's agreement. Removing it from the latest commit alone is not enough. |
 | **pip-audit** vulnerability | Security workflow fails (blocks deploys) | Check whether the vulnerable code path is used. Upgrade the package in the lock ([CI_CD_SETUP.md → Updating dependencies](CI_CD_SETUP.md#updating-dependencies)) in a PR; CI must pass. If no fix exists and the code path is unused, document it and add `--ignore-vuln <ID>` to the audit command in `security.yml` with a comment and a review date. |
 | **npm audit** high/critical | Security workflow fails | Same: `npm install <pkg>@<fixed>` or accept the Dependabot PR; build-tool-only issues fail at critical level only. |
 | **CodeQL** finding | Security → Code scanning | Review; fix in a PR, or dismiss with a reason if it is a false positive. |

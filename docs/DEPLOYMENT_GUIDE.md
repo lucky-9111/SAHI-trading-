@@ -66,7 +66,7 @@ sudo systemctl reload nginx               # after editing nginx config (always r
 sudo systemctl status sahi-backend        # state + last log lines
 ```
 
-Changing a runtime setting (e.g. Angel One password): `sudo nano /etc/sahi/sahi.env`, then
+Changing a runtime setting (e.g. a new SAHI API key): `sudo nano /etc/sahi/sahi.env`, then
 `sudo systemctl restart sahi-backend`.
 
 ## Logs
@@ -79,7 +79,6 @@ sudo tail -f /var/log/nginx/access.log            # every HTTP request
 sudo tail -f /var/log/nginx/error.log             # nginx problems (502 = backend down)
 journalctl -t sahi-monitor --since today          # monitor findings
 journalctl -u sahi-backup --since "2 days ago"    # backup runs
-sudo ls /var/lib/sahi/logs/                       # SmartAPI library error logs (kept 30 days)
 ```
 
 The live pipeline writes one JSON object per line (`"stage"`, `"token"`, `"symbol"` fields), so

@@ -37,23 +37,23 @@ export function DevHealth() {
   );
 }
 
-/* ------------------------------------------------------------------------------------------------ Angel One API */
+/* ------------------------------------------------------------------------------------------------ SAHI API */
 interface Endpoint { endpoint: string; label: string; api: string; count: number; median_ms: number | null; p95_ms: number | null; slowest_ms: number | null; errors: number; rate_limited: number; last_ago_s: number | null; last_error: string | null; last_error_ago_s: number | null }
-interface AngelData { window_s: number; calls: number; errors: number; rate_limited: number; endpoints: Endpoint[]; configured: boolean; provider: { state: string; reason: string } }
+interface BrokerData { window_s: number; calls: number; errors: number; rate_limited: number; endpoints: Endpoint[]; configured: boolean; provider: { state: string; reason: string } }
 
-export function DevAngel() {
+export function DevBroker() {
   const [win, setWin] = useState(3600);
-  const { data, error } = usePoll<AngelData>(`/api/dev/angel?window=${win}`, 15000);
+  const { data, error } = usePoll<BrokerData>(`/api/dev/broker?window=${win}`, 15000);
   const [probe, setProbe] = useState<{ ok: boolean; ms: number; detail: string } | null>(null);
   const ms = (v: number | null) => (v == null ? "—" : v >= 1000 ? `${(v / 1000).toFixed(2)} s` : `${v} ms`);
   return (
-    <Page title="Angel One API" sub="Measured on the calls SAHI already makes (nothing extra is sent). Refreshes every 15 seconds. Resets when the server restarts.">
+    <Page title="SAHI API" sub="Measured on the calls SAHI already makes (nothing extra is sent). Refreshes every 15 seconds. Resets when the server restarts.">
       <ErrorBox text={error} />
       {data && <>
         <Panel title={<>Overall <Badge tone={!data.configured ? "fail" : data.errors + data.rate_limited ? "warn" : "ok"}>{!data.configured ? "Not set up" : data.errors + data.rate_limited ? "Check" : "OK"}</Badge></>}
                right={<><select className="rounded-full border border-line px-3 py-1.5 text-[13px] bg-white" value={win} onChange={(e) => setWin(Number(e.target.value))}>
                  <option value={900}>last 15 min</option><option value={3600}>last hour</option><option value={21600}>last 6 hours</option><option value={86400}>last 24 hours</option></select>
-                 <Btn onClick={() => api<{ ok: boolean; ms: number; detail: string }>("/api/dev/angel/probe", { method: "POST" }).then(setProbe).catch((e) => setProbe({ ok: false, ms: 0, detail: e.message }))}>Probe now</Btn></>}>
+                 <Btn onClick={() => api<{ ok: boolean; ms: number; detail: string }>("/api/dev/broker/probe", { method: "POST" }).then(setProbe).catch((e) => setProbe({ ok: false, ms: 0, detail: e.message }))}>Probe now</Btn></>}>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
             <Stat label="Calls" value={data.calls} /><Stat label="Errors" value={data.errors} tone={data.errors ? "text-sell" : ""} />
             <Stat label="Rate limited (403 / 429)" value={data.rate_limited} tone={data.rate_limited ? "text-[#b26a00]" : ""} />
@@ -70,7 +70,7 @@ export function DevAngel() {
                 <td className={e.errors ? "text-sell" : ""}>{e.errors}</td><td>{e.rate_limited}</td><td className="text-muted">{ago(e.last_ago_s)}</td>
                 <td className="text-[12.5px] text-muted max-w-[320px] break-words">{e.last_error ? `${ago(e.last_error_ago_s)} · ${e.last_error}` : "—"}</td></tr>))}
           </Table>
-          {data.endpoints.length === 0 && <div className="py-6 text-center text-muted">No Angel One calls in this window.</div>}
+          {data.endpoints.length === 0 && <div className="py-6 text-center text-muted">No SAHI API calls in this window.</div>}
         </Panel>
       </>}
     </Page>
