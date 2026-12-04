@@ -2,7 +2,6 @@ import { Clock } from "lucide-react";
 import { Link } from "react-router-dom";
 import { istTime } from "../utils/format";
 import { useMarketStatus, sessionHint, type MarketSession } from "../utils/marketStatus";
-import { NotificationBell } from "./Notifications";
 import { Sheet } from "./ui";
 
 const HOURS: Record<string, string> = { NSE: "09:15 – 15:30", BSE: "09:15 – 15:30", NFO: "09:15 – 15:30", BFO: "09:15 – 15:30", MCX: "09:00 – 23:30" };
@@ -52,11 +51,3 @@ export function MarketPill({ exchange = "NSE", hint = true, hintClass = "" }: { 
   );
 }
 
-/** Thin bar at the top of phone screens: order activity bell. */
-export function MarketBar() {
-  return (
-    <div className="lg:hidden flex items-center justify-end gap-3 px-4 pt-2">
-      <NotificationBell className="h-9 w-9 grid place-items-center rounded-full text-ink active:bg-soft" />
-    </div>
-  );
-}
