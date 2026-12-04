@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import current_user
 from app.api.market import quote_dict
 from app.database.session import get_db
-from app.models import User, Watchlist, WatchlistStock
+from app.models import User, Watchlist, WatchlistSeed, WatchlistStock
 from app.market_data import sectors
 from app.models.market import Instrument
 from app.trading import pricing
@@ -33,6 +33,8 @@ def _own(db: Session, user: User, wid: int) -> Watchlist:
 
 DEFAULT_NAME = "My Stocks"   # the SAHI app's first list
 OLD_DEFAULT = "My Watchlist"
+# the stocks the SAHI app puts in a new user's "My Stocks", in its order
+STARTER = ["RELIANCE", "TCS", "HDFCBANK", "ICICIBANK", "INFY", "SBIN", "LICI", "ITC", "HINDUNILVR", "BHARTIARTL"]
 
 
 def _short(symbol: str) -> str | None:
@@ -72,7 +74,28 @@ def list_watchlists(user: User = Depends(current_user), db: Session = Depends(ge
     if old and not any(w.name == DEFAULT_NAME for w in lists):
         old[0].name = DEFAULT_NAME
         db.commit()
+    _seed(db, user, list(lists))
     return _render(db, list(lists))
+
+
+def _seed(db: Session, user: User, lists: list[Watchlist]) -> None:
+    """Once per user: an empty "My Stocks" gets the SAHI app's starter stocks (users who already added stocks are left alone)."""
+    if db.get(WatchlistSeed, user.id):
+        return
+    first = next((w for w in lists if w.name == DEFAULT_NAME), None)
+    if first and not db.scalar(select(WatchlistStock.id).where(WatchlistStock.watchlist_id == first.id).limit(1)):
+        found = {i.symbol: i for i in db.scalars(select(Instrument).where(Instrument.exchange == "NSE", Instrument.instrument_type == "EQ",
+                                                                           Instrument.symbol.in_(STARTER)))}
+        if not found:      # instrument master not loaded yet: try again on a later visit
+            return
+        for sym in STARTER:
+            if sym in found:
+                db.add(WatchlistStock(watchlist_id=first.id, instrument_id=found[sym].id))
+    db.add(WatchlistSeed(user_id=user.id))
+    try:
+        db.commit()
+    except IntegrityError:  # a second request seeded at the same time
+        db.rollback()
 
 
 @router.post("", status_code=201)

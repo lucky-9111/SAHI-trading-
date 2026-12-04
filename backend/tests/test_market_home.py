@@ -64,8 +64,11 @@ def test_stock_list_skips_unknown_symbols(client, auth, feed, seeded):
 
 def test_watchlist_crud_and_quotes(client, auth, feed, seeded):
     lists = client.get("/api/watchlists", headers=auth).json()
-    assert len(lists) == 1 and lists[0]["items"] == []
+    assert len(lists) == 1 and [i["symbol"] for i in lists[0]["items"]] == ["RELIANCE", "TCS", "INFY"]   # the starter stocks we have
     wid = lists[0]["id"]
+    for i in lists[0]["items"]:
+        assert client.delete(f"/api/watchlists/{wid}/items/{i['instrument_id']}", headers=auth).status_code == 204
+    assert client.get("/api/watchlists", headers=auth).json()[0]["items"] == []                       # removed stocks stay removed
     assert client.post(f"/api/watchlists/{wid}/items", json={"symbol": "reliance"}, headers=auth).status_code == 201
     assert client.post(f"/api/watchlists/{wid}/items", json={"symbol": "RELIANCE"}, headers=auth).status_code == 409
     assert client.post(f"/api/watchlists/{wid}/items", json={"symbol": "NOPE"}, headers=auth).status_code == 404
@@ -155,6 +158,28 @@ def test_watchlist_default_name_and_company_names(client, auth, feed, seeded):
     client.post(f"/api/watchlists/{lists[0]['id']}/items", json={"symbol": "RELIANCE"}, headers=auth)
     item = client.get("/api/watchlists", headers=auth).json()[0]["items"][0]
     assert item["name"] == "Reliance Industries"
+
+
+def test_starter_stocks_only_once_and_only_into_an_empty_list(client, auth, seeded):
+    from app.models import WatchlistSeed, WatchlistStock
+    from app.models.market import Instrument
+    h2 = register(client, "fresh@example.com")
+    wid = client.get("/api/watchlists", headers=auth).json()[0]["id"]
+    with SessionLocal() as db:                                  # a user from before: their own list already has a stock
+        db.query(WatchlistStock).filter(WatchlistStock.watchlist_id == wid).delete()
+        db.add(WatchlistStock(watchlist_id=wid, instrument_id=db.query(Instrument).filter(Instrument.symbol == "TCS").first().id))
+        db.query(WatchlistSeed).delete(); db.commit()
+    assert [i["symbol"] for i in client.get("/api/watchlists", headers=auth).json()[0]["items"]] == ["TCS"]
+    assert [i["symbol"] for i in client.get("/api/watchlists", headers=h2).json()[0]["items"]] == ["RELIANCE", "TCS", "INFY"]
+
+
+def test_starter_stocks_wait_for_the_instrument_master(client, auth):
+    from app.models import WatchlistSeed
+    assert client.get("/api/watchlists", headers=auth).json()[0]["items"] == []
+    with SessionLocal() as db:
+        assert db.query(WatchlistSeed).count() == 0             # not marked: filled on a later visit
+        sync_nse_equities(db, ROWS)
+    assert len(client.get("/api/watchlists", headers=auth).json()[0]["items"]) == 3
 
 
 def test_old_default_list_is_renamed(client, auth, seeded):
