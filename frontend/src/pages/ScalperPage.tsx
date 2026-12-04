@@ -182,7 +182,8 @@ export default function ScalperPage() {
   useEffect(() => {
     if (!expiry) return;
     let stop = false;
-    const load = () => api<Chain>(`/api/derivatives/${symbol}/chain?expiry=${expiry}`).then((c) => {
+    // the scalper's strike picker and live legs stay on ATM +/- 15 (the full chain can be 400+ strikes)
+    const load = () => api<Chain>(`/api/derivatives/${symbol}/chain?expiry=${expiry}&window=15`).then((c) => {
       if (stop) return;
       setChain(c);
       setStrike((s) => (s && c.rows.some((r) => r.strike === s) ? s : c.atm_strike ?? c.rows[Math.floor(c.rows.length / 2)]?.strike ?? null));

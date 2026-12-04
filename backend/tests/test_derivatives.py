@@ -194,6 +194,35 @@ def test_derivative_expiries_and_chain(client, auth, fno, monkeypatch):  # noqa:
     assert client.get("/api/derivatives/RELIANCE/expiries", headers=auth).json()["futures"][0]["lot_size"] == 500
 
 
+def test_full_chain_lists_every_strike_sahi_lists(client, auth, fno, monkeypatch):  # noqa: F811
+    # 80 NIFTY strikes, 24000..27950 every 50 (26000 / 26100 come from ROWS); SAHI's chain lists only 25000..27000
+    extra = [_nfo(60000 + k // 50, f"NIFTY30DEC99C{k}", "OPTIDX", strike=f"{k}.00", opt="CE", tick="0.05")
+             for k in range(24000, 28000, 50) if k not in (26000, 26100)]
+    with SessionLocal() as db:
+        sync_derivatives(db, ROWS + extra, today=date(2026, 11, 26))
+    tok = {k: (50002 if k == 26000 else 50004 if k == 26100 else 60000 + k // 50) for k in range(24000, 28000, 50)}
+    pricing._qcache.clear()
+    install_quotes(monkeypatch, {"10854": quote_row(26040, 26030), "50001": quote_row(26050, 26040)})
+    monkeypatch.setattr(sahi.provider, "option_chain", lambda uid, expiry=None: {"strikes": [
+        {"strike": paise(k), "ce": _leg(tok[k], 100), "pe": None} for k in range(25000, 27050, 50)]})
+    url, q = "/api/derivatives/NIFTY/chain", {"expiry": "2099-12-30"}
+
+    full = client.get(url, params=q, headers=auth).json()
+    strikes = [float(r["strike"]) for r in full["rows"]]
+    assert full["atm_strike"] == "26050.00" and strikes == [float(k) for k in range(25000, 27050, 50)]   # 41, as SAHI lists them
+    assert all(r["ce"]["ltp"] == "100" for r in full["rows"])
+
+    scalper = client.get(url, params={**q, "window": 3}, headers=auth).json()                             # ATM +/- 3
+    assert [float(r["strike"]) for r in scalper["rows"]] == [25900.0, 25950.0, 26000.0, 26050.0, 26100.0, 26150.0, 26200.0]
+
+    def down(uid, expiry=None):
+        raise sahi.ProviderError("Request failed: timed out")
+
+    monkeypatch.setattr(sahi.provider, "option_chain", down)        # chain down: ATM +/- 15 from per-contract quotes
+    near = client.get(url, params=q, headers=auth).json()["rows"]
+    assert len(near) == 31 and float(near[0]["strike"]) == 25300.0 and float(near[-1]["strike"]) == 26800.0
+
+
 def test_chart_button_targets_the_stock_or_the_fno_underlying(client, auth, fno, px):  # noqa: F811
     px["price"] = D("26000")
     fo_order(client, auth, fno, FUT)

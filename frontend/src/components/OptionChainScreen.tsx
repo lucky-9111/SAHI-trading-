@@ -33,6 +33,8 @@ function oiK(oi: number | null): string {
   return k.toLocaleString("en-IN", { maximumFractionDigits: k < 10 ? 2 : k < 100 ? 1 : 0 });
 }
 
+const LIVE_STRIKES = 15;   // strikes on each side of ATM that get live ticks (2 legs each, under the 80 per-browser subscriptions)
+
 interface Prefs { strikes: number; showPct: boolean }
 const PREFS_KEY = "sahi.chain.v1";
 function loadPrefs(): Prefs {
@@ -96,8 +98,13 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
     return () => { stop = true; clearInterval(t); };
   }, [underlying, expiry]);
 
-  // live prices on every leg
-  const flat = useMemo(() => (chain?.rows ?? []).flatMap((r) => [r.ce, r.pe]).filter((l): l is OptLeg => !!l), [chain]);
+  // live ticks on the legs around ATM (a browser may follow 80 instruments); the far strikes refresh with the 15 s reload
+  const flat = useMemo(() => {
+    const all = chain?.rows ?? [];
+    const i = all.findIndex((r) => r.strike === chain?.atm_strike);
+    const mid = i < 0 ? Math.floor(all.length / 2) : i;
+    return all.slice(Math.max(0, mid - LIVE_STRIKES), mid + LIVE_STRIKES + 1).flatMap((r) => [r.ce, r.pe]).filter((l): l is OptLeg => !!l);
+  }, [chain]);
   const liveFlat = useLiveRows(flat);
   const live = useMemo(() => new Map(liveFlat.map((l) => [l.symbol, l])), [liveFlat]);
 
@@ -409,7 +416,7 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
           <h2 className="font-serif text-[24px] lg:text-[28px] text-center pt-3 pb-3">Settings</h2>
           <div className="flex items-center justify-between gap-4 py-4 border-b border-line">
             <span className="text-[16px]">Strikes around ATM</span>
-            <Segmented size="sm" tone="light" items={[["5", "5"], ["10", "10"], ["0", "All"]]} value={String(prefs.strikes)} onChange={(v) => setPref({ strikes: Number(v) })} />
+            <Segmented size="sm" tone="light" items={[["5", "5"], ["10", "10"], ["20", "20"], ["0", "All"]]} value={String(prefs.strikes)} onChange={(v) => setPref({ strikes: Number(v) })} />
           </div>
           <div className="flex items-center justify-between gap-4 py-4">
             <div><div className="text-[16px]">Show % change</div><div className="text-[13px] text-muted mt-0.5">LTP change and OI change under each value</div></div>

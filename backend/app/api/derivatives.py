@@ -18,7 +18,7 @@ router = APIRouter(prefix="/api/derivatives", tags=["derivatives"])
 
 # F&O index underlyings -> the key of the matching index in api.market.INDICES (for spot price and chart)
 INDEX_UNDERLYINGS = {"NIFTY": "NIFTY50", "BANKNIFTY": "BANKNIFTY", "FINNIFTY": "FINNIFTY", "MIDCPNIFTY": "MIDCPNIFTY"}
-CHAIN_WINDOW = 15  # strikes shown on each side of ATM
+CHAIN_WINDOW = 15  # strikes on each side of ATM that are always shown (and priced by per-contract quotes when SAHI's chain is down)
 
 
 def _spot(db: Session, underlying: str) -> dict:
@@ -72,9 +72,11 @@ def underlying_spec(db: Session, underlying: str) -> tuple[str, str] | None:
     return (eq.exchange, eq.token) if eq else None
 
 
-def option_quotes(db: Session, underlying: str, expiry: date, contracts: list[Instrument]) -> tuple[dict, dict]:
+def option_quotes(db: Session, underlying: str, expiry: date, contracts: list[Instrument],
+                  fallback: list[Instrument] | None = None) -> tuple[dict, dict]:
     """(quotes, implied volatilities) of these option contracts, keyed (exchange, token). One call to SAHI's option chain gives every
-    leg's price, OI, previous OI and IV; per-contract quotes (no IV) are the fallback when the chain is unavailable."""
+    leg's price, OI, previous OI and IV; per-contract quotes (no IV) are the fallback when the chain is unavailable, for `fallback`
+    (default: all the contracts) since each 100 of them costs a rate-limited quotes call. The IV dict is empty only on that fallback."""
     spec = underlying_spec(db, underlying)
     if spec is not None:
         try:
@@ -95,7 +97,7 @@ def option_quotes(db: Session, underlying: str, expiry: date, contracts: list[In
         except ProviderError:
             pass
     try:
-        return pricing.get_quotes([(c.exchange, c.token) for c in contracts]), {}
+        return pricing.get_quotes([(c.exchange, c.token) for c in (contracts if fallback is None else fallback)]), {}
     except pricing.PriceUnavailable:
         return {}, {}
 
@@ -140,8 +142,11 @@ def expiries(underlying: str, _: User = Depends(current_user), db: Session = Dep
 
 
 @router.get("/{underlying}/chain")
-def chain(underlying: str, expiry: date = Query(...), _: User = Depends(current_user),
-          db: Session = Depends(get_db)):
+def chain(underlying: str, expiry: date = Query(...),
+          window: int | None = Query(None, ge=1, le=200, description="strikes on each side of ATM; omit for the full chain"),
+          _: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The option chain of one expiry. Without `window` it lists every strike SAHI's own chain lists (as many as the SAHI app
+    shows); with it, only ATM +/- window strikes. If SAHI's chain is unavailable, ATM +/- CHAIN_WINDOW from per-contract quotes."""
     u = underlying.upper()
     contracts = [c for c in _contracts(db, u, "OPT") if c.expiry == expiry]
     if not contracts:
@@ -149,16 +154,25 @@ def chain(underlying: str, expiry: date = Query(...), _: User = Depends(current_
     spot = _spot(db, u)
     strikes = sorted({c.strike for c in contracts})
     atm = None
-    window = strikes
     ref = atm_reference(db, u, expiry, Decimal(spot["ltp"]) if spot["ltp"] is not None else None)
+    i = len(strikes) // 2
     if ref is not None:
         atm = min(strikes, key=lambda k: abs(k - ref))
         i = strikes.index(atm)
-        window = strikes[max(0, i - CHAIN_WINDOW): i + CHAIN_WINDOW + 1]
+
+    def around(n: int) -> list:
+        return strikes[max(0, i - n): i + n + 1]
+
+    near = around(window or CHAIN_WINDOW)
+    asked = contracts if window is None else [c for c in contracts if c.strike in near]
+    quotes, ivs = option_quotes(db, u, expiry, asked, fallback=[c for c in contracts if c.strike in near])
+    if window is None and ivs:
+        # the strikes SAHI's chain priced (old far strikes it no longer lists stay out), plus ATM +/- CHAIN_WINDOW in any case
+        priced = {c.strike for c in contracts if (c.exchange, c.token) in quotes}
+        window_strikes = [k for k in strikes if k in priced or k in near]
     else:
-        window = strikes[:2 * CHAIN_WINDOW + 1]
-    shown = [c for c in contracts if c.strike in window]
-    quotes, ivs = option_quotes(db, u, expiry, shown)
+        window_strikes = near
+    shown = [c for c in contracts if c.strike in window_strikes]
 
     def leg(c: Instrument | None):
         if c is None:
@@ -173,7 +187,7 @@ def chain(underlying: str, expiry: date = Query(...), _: User = Depends(current_
     by = {(c.strike, c.option_type): c for c in shown}
     return {"underlying": u, "expiry": expiry.isoformat(), "spot": spot["ltp"], "atm_strike": str(atm) if atm else None,
             "lot_size": contracts[0].lot_size,
-            "rows": [{"strike": str(k), "ce": leg(by.get((k, "CE"))), "pe": leg(by.get((k, "PE")))} for k in window]}
+            "rows": [{"strike": str(k), "ce": leg(by.get((k, "CE"))), "pe": leg(by.get((k, "PE")))} for k in window_strikes]}
 
 
 # ---- strategy payoff / Greeks analyzer (ported from the algo-main options simulator) -------------------------------------------------------
