@@ -198,7 +198,9 @@ function FnoTab() {
           <h2 className="h2">Indices</h2>
           {cur && INDEX_TRADE[cur.key] && <Link to={`/trade?symbol=${INDEX_TRADE[cur.key]}&exchange=NSE`} className="rounded-full border border-line px-4 py-2 text-[14px] lg:text-[15px] press hover:bg-soft">Option chain</Link>}
         </div>
-        <IndicesRow indices={indices} error={error} loaded={loaded} selected={cur?.key} onSelect={setSel} />
+        {/* a card opens that index's page (chart, futures, option chain, scalper) like on the Stocks tab; SENSEX has no
+            F&O here (no BSE derivatives), so its card only switches the chart below */}
+        <IndicesRow indices={indices} error={error} loaded={loaded} selected={cur?.key} onSelect={setSel} linkToTrade />
       </section>
       <Divider />
       {cur && (

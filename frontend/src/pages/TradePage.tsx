@@ -1,4 +1,4 @@
-import { ChevronRight, EllipsisVertical, Search } from "lucide-react";
+import { ChevronRight, EllipsisVertical, Search, Zap } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { PriceLine } from "../charts/CandleChart";
@@ -359,6 +359,12 @@ export default function TradePage() {
             <button className="btn h-12 text-[16.5px] text-white bg-buy" onClick={() => setSheet("BUY")}>Buy</button>
             <button className="btn h-12 text-[16.5px] text-white bg-sell" onClick={() => setSheet("SELL")}>Sell</button>
           </>
+        ) : isIndexU && seg !== "options" && fno && fno.option_expiries.length ? (
+          // an index is not traded itself: its page leads into the Options Scalper (like the SAHI app's index page)
+          <button className="col-span-2 btn h-12 text-[16.5px] text-white bg-ink flex items-center justify-center gap-2.5"
+                  onClick={() => nav(`/scalper?symbol=${encodeURIComponent(fno.underlying)}`)}>
+            <span className="h-7 w-7 rounded-lg bg-[#7a1149] grid place-items-center"><Zap size={16} strokeWidth={2.2} color="#fff" /></span>Enter Options Scalper
+          </button>
         ) : <div className="col-span-2 text-center text-[14px] lg:text-[15px] text-muted py-3">{seg === "options" ? "Pick a strike from the option chain" : "Choose a future or option below"}</div>}
       </div>
       {fno && (
