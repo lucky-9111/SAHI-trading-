@@ -25,7 +25,7 @@ type Future = FutureRow;
 interface Fno {
   underlying: string; is_index: boolean; spot: string | null; chart_symbol: string; chart_exchange: string;
   /** the spot's live feed key (index, stock or commodity future) */
-  spot_exchange?: string | null; spot_token?: string | null;
+  spot_exchange?: string | null; spot_token?: string | null; spot_prev_close?: string | null;
   lot_size: number; futures: Future[]; option_expiries: string[];
 }
 interface Leg { instrument_id: number; symbol: string; lot_size: number; ltp: string | null; pct: string | null; token?: string; exchange?: string }
@@ -191,8 +191,9 @@ export default function TradePage() {
   const chartExchange = futureMode ? fut!.exchange ?? "NFO" : isStock && seg === "equity" ? exchange : fno?.chart_exchange ?? exchange;
   // an index: price and day change from its snapshot (polled), the F&O spot until that arrives
   const idxNow = !isIndexU ? null : spotLive.fresh && spotLive.tick ? spotLive.tick.ltp : snap?.ltp ?? null;
-  const idxChange = idxNow != null && snap?.prev_close ? idxNow - snap.prev_close : null;
-  const idxPct = idxChange != null && snap?.prev_close ? (idxChange / snap.prev_close) * 100 : null;
+  const idxPrev = snap?.prev_close ?? (fno?.spot_prev_close != null ? Number(fno.spot_prev_close) : null);
+  const idxChange = idxNow != null && idxPrev ? idxNow - idxPrev : null;
+  const idxPct = idxChange != null && idxPrev ? (idxChange / idxPrev) * 100 : null;
   const headPrice = futureMode ? futLtp : isStock ? liveQuote?.ltp : idxNow ?? fnoSpot;
 
   const contract: Contract | null =
@@ -248,8 +249,9 @@ export default function TradePage() {
           {/* spot: the live tick; without one (feed down) the chain's own spot, reloaded every 15 s */}
           <OptionChainScreen underlying={fno.underlying} title={isIndexU ? displayName(symbol) : symbol} venue={isIndexU ? "Index" : "NSE"}
                              spot={isStock ? (liveQuote?.ltp != null ? Number(liveQuote.ltp) : null) : spotLive.fresh && spotLive.tick ? spotLive.tick.ltp : null}
-                             change={isStock ? (liveQuote?.change != null ? Number(liveQuote.change) : null) : idxChange}
-                             pct={isStock ? (liveQuote?.pct != null ? Number(liveQuote.pct) : null) : idxPct}
+                             change={isStock && liveQuote?.change != null ? Number(liveQuote.change) : null}
+                             pct={isStock && liveQuote?.pct != null ? Number(liveQuote.pct) : null}
+                             prevClose={fno.spot_prev_close != null ? Number(fno.spot_prev_close) : null}
                              expiries={fno.option_expiries}
                              onChart={() => nav(stockUrl, { replace: true })} onSearch={() => openSearch()}
                              onScalper={() => nav(`/scalper?symbol=${encodeURIComponent(fno.underlying)}`)}

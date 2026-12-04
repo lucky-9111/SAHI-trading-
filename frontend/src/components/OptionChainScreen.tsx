@@ -53,8 +53,10 @@ function BasketSwitch({ on, onChange }: { on: boolean; onChange: (v: boolean) =>
   );
 }
 
-export default function OptionChainScreen({ underlying, title, spot, change, pct, venue, expiries, onChart, onSearch, onTrade, onScalper }: {
+export default function OptionChainScreen({ underlying, title, spot, change: changeIn, pct: pctIn, prevClose = null, venue, expiries, onChart, onSearch, onTrade, onScalper }: {
   underlying: string; title: string; spot: number | null; change: number | null; pct: number | null; venue: string;
+  /** the spot's previous close: without a change from the caller (an index), the day change is worked out from the live spot */
+  prevClose?: number | null;
   expiries: string[]; onChart: () => void; onSearch: () => void;
   /** open the order panel for this contract */
   onTrade: (leg: PickedLeg, side: "BUY" | "SELL") => void;
@@ -109,6 +111,8 @@ export default function OptionChainScreen({ underlying, title, spot, change, pct
   const live = useMemo(() => new Map(liveFlat.map((l) => [l.symbol, l])), [liveFlat]);
 
   const spotNow = spot ?? (chain?.spot != null ? Number(chain.spot) : null);
+  const change = changeIn ?? (spotNow != null && prevClose ? spotNow - prevClose : null);
+  const pct = pctIn ?? (change != null && prevClose ? (change / prevClose) * 100 : null);
   const rows = useMemo(() => {
     const all = chain?.rows ?? [];
     if (!prefs.strikes || !chain?.atm_strike) return all;

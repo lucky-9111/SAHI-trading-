@@ -165,6 +165,7 @@ def test_derivative_expiries_and_chain(client, auth, fno, monkeypatch):  # noqa:
     e = client.get("/api/derivatives/NIFTY/expiries", headers=auth).json()
     assert e["is_index"] and e["lot_size"] == 75 and e["chart_symbol"] == "NIFTY50" and e["spot"] == "26040"
     assert (e["spot_exchange"], e["spot_token"]) == ("NSE", "10854")      # the chain's spot line follows this feed key live
+    assert e["spot_prev_close"] == "26030"                                 # and shows its day change against this
     assert e["futures"][0]["symbol"] == FUT and e["futures"][0]["ltp"] == "26050"
     assert e["option_expiries"] == ["2099-12-30"]
     # the chain comes from SAHI's option chain (one call: price, OI, previous OI and IV of every leg)
