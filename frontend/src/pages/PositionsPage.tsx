@@ -8,13 +8,13 @@ import { api } from "../services/api";
 import { inr, pnlClass, price } from "../utils/format";
 import { keyOfPosition, positionPnl } from "../utils/liveKpi";
 import { useLiveLtps, useOrdersChanged } from "../utils/liveSocket";
-import { displayName } from "../utils/names";
+import { chartUrl, displayName } from "../utils/names";
 
 export interface PositionRow {
   id: number; symbol: string; side: string; product: string; quantity: number; avg_price: string;
   current_price: string | null; invested_amount: string; stop_loss: string | null; target: string | null;
   unrealized_pnl: string | null; pnl_pct: string | null; strategy: string; opened_at: string;
-  instrument_type: string; lot_size: number; expiry: string | null; chart_symbol: string; chart_exchange: string;
+  instrument_type: string; lot_size: number; expiry: string | null; chart_symbol: string; chart_exchange: string; chart_fut?: string | null;
   exchange?: string; token?: string; entry_value?: string | null;
 }
 type View = "holdings" | "positions";
@@ -88,7 +88,7 @@ function ActionSheet({ p, ltp, accountId, onClose, onDone }: { p: PositionRow; l
             {busy ? "Please wait…" : Number(qty) < p.quantity ? "Partial exit" : "Exit position"}
           </button>
         </div>
-        <Link to={`/trade?symbol=${p.chart_symbol}&exchange=${p.chart_exchange}`} className="flex items-center justify-center gap-2 text-[14px] lg:text-[15px] text-muted transition-colors hover:text-ink"><LineChart size={17} /> Open chart</Link>
+        <Link to={chartUrl(p)} className="flex items-center justify-center gap-2 text-[14px] lg:text-[15px] text-muted transition-colors hover:text-ink"><LineChart size={17} /> Open chart</Link>
       </div>
     </Sheet>
   );

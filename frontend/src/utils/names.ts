@@ -35,3 +35,8 @@ export function pushRecent(symbol: string, exchange: string): void {
     localStorage.setItem(KEY, JSON.stringify(list.slice(0, 12)));
   } catch { /* storage unavailable */ }
 }
+
+/** Trade page link behind a "Chart" button: the stock, or for a futures contract that contract's own chart. */
+export function chartUrl(x: { chart_symbol: string; chart_exchange: string; chart_fut?: string | null }) {
+  return `/trade?symbol=${encodeURIComponent(x.chart_symbol)}&exchange=${x.chart_exchange}${x.chart_fut ? `&fut=${encodeURIComponent(x.chart_fut)}` : ""}`;
+}

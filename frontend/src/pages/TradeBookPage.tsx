@@ -5,12 +5,12 @@ import { BackBar, EmptyState, PageTitle, Segmented, Skeleton } from "../componen
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../services/api";
 import { inr, istTime, parseTime, pnlClass, price } from "../utils/format";
-import { displayName } from "../utils/names";
+import { chartUrl, displayName } from "../utils/names";
 
 interface TradeRow {
   id: number; symbol: string; side: string; quantity: number; entry_price: string; exit_price: string;
   gross_pnl: string; charges: string; net_pnl: string; exit_reason: string; strategy: string;
-  entry_time: string; exit_time: string; chart_symbol: string; chart_exchange: string;
+  entry_time: string; exit_time: string; chart_symbol: string; chart_exchange: string; chart_fut?: string | null;
 }
 
 function duration(a: string, b: string): string {
@@ -51,7 +51,7 @@ export default function TradeBookPage() {
           <div className="px-4 lg:px-0 mt-5"><Segmented value={result} onChange={setResult} items={[["ALL", "All"], ["PROFIT", "Profit"], ["LOSS", "Loss"]]} /></div>
           <div className="px-4 lg:px-0 mt-2">
             {shown.map((t) => (
-              <Link key={t.id} to={`/trade?symbol=${t.chart_symbol}&exchange=${t.chart_exchange}`} className="row row-hl items-start active:bg-soft">
+              <Link key={t.id} to={chartUrl(t)} className="row row-hl items-start active:bg-soft">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className={`rounded-md px-2 py-0.5 text-[11.5px] lg:text-[12px] font-medium ${t.side === "BUY" ? "bg-buybg text-buy" : "bg-sellbg text-sell"}`}>{t.side === "BUY" ? "LONG" : "SHORT"}</span>

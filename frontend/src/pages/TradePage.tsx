@@ -76,20 +76,6 @@ export default function TradePage() {
 
   useEffect(() => { if (symbol) pushRecent(symbol, exchange); }, [symbol, exchange]);
 
-  const lines = useMemo<PriceLine[]>(() => {
-    if (!ctx || seg !== "equity" || !isStock) return [];
-    return ctx.positions.filter((p) => p.symbol === symbol).flatMap((p): PriceLine[] => {
-      const base = { side: p.side, qty: p.quantity, entry: Number(p.avg_price) };
-      const pnl = p.unrealized_pnl != null ? ` · ${inr(p.unrealized_pnl, true)}` : "";
-      return [
-        { price: Number(p.avg_price), color: "#2563eb", title: `${p.side === "BUY" ? "BUY" : "SELL"} ${p.quantity} · ${p.strategy}${pnl}` },
-        // drag these up / down on the chart to trail the stop loss or move the target
-        ...(p.stop_loss ? [{ price: Number(p.stop_loss), color: "#d33a3a", title: "SL", dashed: true, drag: { id: `sl:${p.id}`, label: "SL", ...base } }] : []),
-        ...(p.target ? [{ price: Number(p.target), color: "#1a9a6b", title: "Target", dashed: true, drag: { id: `tg:${p.id}`, label: "Target", ...base } }] : []),
-      ];
-    });
-  }, [ctx, seg, symbol, isStock]);
-
   const flash = (msg: string, bad = false) => {
     setNote(msg); setNoteBad(bad);
     setTimeout(() => setNote(""), 3500);
@@ -158,6 +144,22 @@ export default function TradePage() {
     seg === "options" ? null : futureMode ? fut!.symbol : isStock ? symbol : isIndexU ? symbol : null,
     futureMode ? fut!.exchange ?? "NFO" : isIndexU ? "NSE" : exchange,
   );
+  // Your entry / SL / target on the chart, for the instrument the chart shows: the stock itself, or the futures
+  // contract on a contract page (a futures position never draws on the stock's chart: its prices differ by the basis)
+  const linesFor = futureMode ? fut!.symbol : isStock && seg === "equity" ? symbol : null;
+  const lines = useMemo<PriceLine[]>(() => {
+    if (!ctx || !linesFor) return [];
+    return ctx.positions.filter((p) => p.symbol === linesFor).flatMap((p): PriceLine[] => {
+      const base = { side: p.side, qty: p.quantity, entry: Number(p.avg_price) };
+      const pnl = p.unrealized_pnl != null ? ` · ${inr(p.unrealized_pnl, true)}` : "";
+      return [
+        { price: Number(p.avg_price), color: "#2563eb", title: `${p.side === "BUY" ? "BUY" : "SELL"} ${p.quantity} · ${p.strategy}${pnl}` },
+        // drag these up / down on the chart to trail the stop loss or move the target
+        ...(p.stop_loss ? [{ price: Number(p.stop_loss), color: "#d33a3a", title: "SL", dashed: true, drag: { id: `sl:${p.id}`, label: "SL", ...base } }] : []),
+        ...(p.target ? [{ price: Number(p.target), color: "#1a9a6b", title: "Target", dashed: true, drag: { id: `tg:${p.id}`, label: "Target", ...base } }] : []),
+      ];
+    });
+  }, [ctx, linesFor]);
   const futLabel = (f: Future) => futureName(isCommodity ? displayName(fno?.underlying ?? symbol ?? "") : fno?.underlying ?? symbol ?? "", f.expiry);
 
   const addToWatchlist = async () => {

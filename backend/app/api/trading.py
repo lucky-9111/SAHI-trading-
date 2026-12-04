@@ -101,7 +101,10 @@ def chart_target(inst: Instrument) -> dict:
         return {"chart_symbol": inst.symbol, "chart_exchange": inst.exchange}
     if inst.exchange == "MCX":      # commodities have no spot index: chart the contract itself
         return {"chart_symbol": inst.symbol, "chart_exchange": "MCX"}
-    return {"chart_symbol": inst.underlying or inst.symbol, "chart_exchange": "NSE"}
+    out = {"chart_symbol": inst.underlying or inst.symbol, "chart_exchange": "NSE"}
+    if inst.instrument_type == "FUT":   # open the contract's own chart (where its entry / SL lines are drawn)
+        out["chart_fut"] = inst.symbol
+    return out
 
 
 ORDER_GROUPS = {"open": ("OPEN", "TRIGGER_PENDING", "PARTIALLY_FILLED"), "pending": ("PENDING",), "executed": ("FILLED",),

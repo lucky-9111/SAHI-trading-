@@ -8,7 +8,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { api } from "../services/api";
 import { inr, istTime, parseTime } from "../utils/format";
 import { useOrdersChanged } from "../utils/liveSocket";
-import { displayName } from "../utils/names";
+import { chartUrl, displayName } from "../utils/names";
 
 interface OrderRow {
   id: number; symbol: string; exchange: string; side: string; order_type: string; product: string; validity: string;
@@ -16,7 +16,7 @@ interface OrderRow {
   limit_price: string | null; trigger_price: string | null; avg_price: string | null; exec_price: string | null;
   status: string; reject_reason: string | null; after_market: boolean; reduce_only: boolean; cancellable: boolean;
   created_at: string; triggered_at: string | null; executed_at: string | null; updated_at: string | null; expires_at: string | null;
-  strategy: string; chart_symbol: string; chart_exchange: string; stop_loss: string | null; target: string | null;
+  strategy: string; chart_symbol: string; chart_exchange: string; chart_fut?: string | null; stop_loss: string | null; target: string | null;
 }
 interface OrderDetail extends OrderRow {
   /** the position this order opened is still open; current_* are its live levels */
@@ -147,7 +147,7 @@ function DetailSheet({ id, accountId, onClose, onCancel, busy }: { id: number; a
               {d.cancellable && (
                 <button className="btn flex-1 py-3.5 border border-sell text-sell text-[15.5px] hover:bg-sellbg/40" disabled={busy} onClick={() => onCancel(d.id)}>{busy ? "Cancelling…" : "Cancel order"}</button>
               )}
-              <Link to={`/trade?symbol=${d.chart_symbol}&exchange=${d.chart_exchange}`} className="btn-ghost flex-1 py-3.5 text-[15.5px]">Chart</Link>
+              <Link to={chartUrl(d)} className="btn-ghost flex-1 py-3.5 text-[15.5px]">Chart</Link>
             </div>
           </div>
         )}
