@@ -2,7 +2,7 @@ import { ArrowDownRight, ArrowUpRight, ChevronRight, IndianRupee, Minus, Search,
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import AreaChart from "../charts/AreaChart";
-import { AppMark, ChartArt } from "../components/art";
+import { ChartArt } from "../components/art";
 import CreateAccount from "../components/CreateAccount";
 import { ContractRow, INDEX_TRADE, IndexCard, StockRow, trendLabel, type ContractQuote, type IndexRow, type QuoteRow } from "../components/market";
 import { openSearch } from "../components/search";
@@ -40,15 +40,26 @@ const Divider = () => <div className="h-px bg-line" />;
 
 /* ---------------------------------------------------------------- header (phone) */
 function MobileHeader() {
+  // measured from the SAHI app at 2x: 40 px logo tile, 39 px search pill (180 px on a 360 px phone), 40 px round buttons;
+  // gaps 12 / 12 / 8, 16 px left and 12 px right, 15 px from the top
   return (
-    <div className="lg:hidden flex items-center gap-3 px-4 pt-3 pb-2">
-      <Link to="/" className="press"><div className="h-[40px] w-[40px] rounded-[13px] border border-line grid place-items-center"><AppMark size={25} /></div></Link>
-      <button onClick={() => openSearch()} className="flex-1 min-w-0 h-[40px] rounded-full border border-line flex items-center gap-2.5 px-3.5 text-[15px] text-muted press">
-        <Search size={19} strokeWidth={1.8} className="text-ink shrink-0" /><span className="truncate">Search SAHI</span>
+    <div className="lg:hidden flex items-center pl-4 pr-3 pt-[15px] pb-[10px]">
+      <Link to="/" aria-label="Home" className="press shrink-0"><div className="h-[39px] w-[40px] rounded-[12px] border border-[#e3e3e3] grid place-items-center"><BrandMark /></div></Link>
+      <button onClick={() => openSearch()} className="ml-3 flex-1 min-w-0 h-[39px] rounded-full border border-[#e3e3e3] flex items-center gap-[7.5px] pl-[13px] pr-3 text-[14.25px] text-[#4f4f4f] press">
+        <Search size={15.5} strokeWidth={2} className="text-ink shrink-0" /><span className="truncate">Search SAHI</span>
       </button>
-      <Link to="/funds" aria-label="Funds" className="h-[40px] w-[40px] shrink-0 grid place-items-center rounded-full border border-line press"><IndianRupee size={18} strokeWidth={1.7} /></Link>
-      <Link to="/profile" aria-label="Profile" className="h-[40px] w-[40px] shrink-0 grid place-items-center rounded-full border border-line press"><User size={18} strokeWidth={1.7} /></Link>
+      <Link to="/funds" aria-label="Funds" className="ml-3 h-[39px] w-[40px] shrink-0 grid place-items-center rounded-full border border-[#e3e3e3] press"><IndianRupee size={18} strokeWidth={1.5} /></Link>
+      <Link to="/profile" aria-label="Profile" className="ml-2 h-[39px] w-[40px] shrink-0 grid place-items-center rounded-full border border-[#e3e3e3] press"><User size={17} strokeWidth={1.5} /></Link>
     </div>
+  );
+}
+
+/** The app's mark in the header tile: a bold magenta rising arrow, sized like the reference app's logo (about 23 px). */
+function BrandMark() {
+  return (
+    <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="#c2177a" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.5 17.5 9 11l4 3.6 8.2-8.4" /><path d="M15.4 5.8h5.9v5.9" />
+    </svg>
   );
 }
 
