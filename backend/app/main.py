@@ -11,7 +11,7 @@ from sqlalchemy import text
 import os
 import threading
 
-from app.api import accounts, admin, auth, dashboard, derivatives, dev, instruments, market, notifications, option_analytics, trading, watchlists
+from app.api import accounts, admin, auth, basket, dashboard, derivatives, dev, instruments, market, notifications, option_analytics, trading, watchlists
 from app.live import runtime, ws as live_ws
 from app.core.config import get_settings
 from app.database.session import Base, engine, ensure_columns
@@ -43,6 +43,10 @@ async def lifespan(_: FastAPI):
         if empty:
             instruments.start_sync_if_needed()
     stop = threading.Event()
+    if not os.environ.get("DISABLE_AUTO_SYNC"):
+        from app.trading import span
+
+        span.start(stop)  # NSE SPAN risk parameters for hedged F&O margin (cached on disk, refreshed through the day)
     if not os.environ.get("DISABLE_ENGINE"):
         from app.trading import poller
 
@@ -96,7 +100,7 @@ async def _measure(request, call_next):
     return response
 
 for r in (auth.router, accounts.router, dashboard.router, instruments.router, market.router, trading.router,
-          trading.strategies_router, watchlists.router,
+          trading.strategies_router, basket.router, watchlists.router,
           derivatives.router, option_analytics.router, notifications.router, admin.router, admin.public_router, dev.router):
     app.include_router(r)
 

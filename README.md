@@ -53,7 +53,7 @@ UI follows a light, SAHI-style design (white, black pill buttons, green/red P&L)
 | 3 | Instruments, SAHI market data, charts | **Done** except RSI, Bollinger, drawing tools, live tick feed |
 | 4 | Orders, execution engine, order/trade book | **Done** (market/limit, charges estimate, risk checks). No slippage yet |
 | 5 | Positions, SL/target, partial exit | **Done**. No trailing SL, no separate Holdings, no 15:20 auto square-off |
-| Swing product, Futures, Options | | **Done** (lots, option chain, charges, approximate margin; expiry settlement is approximate; no strategies/spreads) |
+| Swing product, Futures, Options | | **Done** (lots, option chain, charges, basket with hedged NSE SPAN + exposure margin; expiry settlement is approximate) |
 | Watchlists, Home (indices, trends, ETFs) | | **Done** (F&O, Commodities, IPO, Research tabs say not available) |
 | 6 | Risk management, journal | Not started |
 | 7 | Analytics | Not started |

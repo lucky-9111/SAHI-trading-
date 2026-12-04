@@ -13,9 +13,9 @@ from app.models.live import TradeLog
 from app.models.market import Instrument
 from app.models.trading import WORKING_STATUSES
 from app.services import accounts as acct
-from app.trading import engine, market_status, pricing
+from app.trading import engine, margin, market_status, pricing, span
 from app.live import runtime
-from app.trading.charges import estimate_charges, q2, required_cash
+from app.trading.charges import estimate_charges, q2
 
 router = APIRouter(prefix="/api/accounts/{account_id}", tags=["trading"])
 strategies_router = APIRouter(prefix="/api/strategies", tags=["strategies"])
@@ -229,9 +229,10 @@ def preview(body: OrderIn, acc: TradingAccount = Depends(owned_account), db: Ses
         suggested = lots * lot  # whole lots only
     qty = body.quantity or suggested or 0
     itype = inst.instrument_type
-    if itype != "EQ":
-        warnings.append("F&O margin is an approximate fixed percentage, not exchange SPAN margin.")
 
+    span_ok = margin.applies(inst) and span.store.underlying(inst.underlying or "") is not None
+    if itype != "EQ" and not (itype == "OPT" and body.side == "BUY") and not reducing and not span_ok:
+        warnings.append("Exchange SPAN margin data is unavailable for this contract: margin is a conservative estimate without hedge benefit.")
     out = {"ltp": s(quote.price) if quote else None, "market_open": mstat.is_open, "market": mstat.as_dict(),
            "after_hours_mode": mode, "market_closed_block": closed_block,
            "entry_price": s(entry), "suggested_quantity": suggested, "quantity": qty, "lot_size": lot,
@@ -240,9 +241,12 @@ def preview(body: OrderIn, acc: TradingAccount = Depends(owned_account), db: Ses
            "errors": errors, "warnings": warnings}
     if entry is not None and qty:
         value = q2(entry * qty)
-        cash = required_cash(itype, body.side, entry, qty, inst.strike)
+        cash, mplan = margin.order_cash(db, acc.id, inst, body.side, body.product, qty, entry, None if reducing else held)
         entry_ch = estimate_charges(body.product, body.side, value, itype, inst.exchange)
-        out.update(order_value=s(value), entry_charges=s(entry_ch), required_funds=s(cash + entry_ch))
+        out.update(order_value=s(value), entry_charges=s(entry_ch), required_funds=s(cash + entry_ch),
+                   margin_source="NSE_SPAN" if mplan else ("FULL_VALUE" if itype == "EQ" or (itype == "OPT" and body.side == "BUY") else "FALLBACK"))
+        if mplan is not None:
+            out["margin_required"] = s(mplan.required)          # the underlying's whole portfolio margin after this order
         if cash + entry_ch > balance and not reducing:
             errors.append("Insufficient virtual funds for this order")
         if per_share:

@@ -1,13 +1,13 @@
 /** The option chain screen (Option Chain tile): calls | strike | puts with OI (K), LTP, OI bars, the spot line, OI resistance / support,
  *  a calls-only / puts-only view, expiry menu, settings, and a basket to place several legs together. */
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChartLine, FlipVertical2, Minus, Plus, Settings, ShoppingBasket, X, Zap } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChartLine, FlipVertical2, Settings, ShoppingBasket, X, Zap } from "lucide-react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../services/api";
 import { pnlClass } from "../utils/format";
 import { useLiveRows } from "../utils/liveSocket";
-import { uuid } from "../utils/uuid";
+import BasketPanel, { type BasketItem, type StrikeRow, expiryLabel } from "./BasketPanel";
 import OptionsAnalyticsSheet from "./OptionsAnalyticsSheet";
 import { Segmented, Sheet, Switch } from "./ui";
 
@@ -19,10 +19,8 @@ interface Row { strike: string; ce: OptLeg | null; pe: OptLeg | null }
 interface Chain { spot: string | null; atm_strike: string | null; lot_size: number; rows: Row[] }
 type Kind = "CE" | "PE";
 export interface PickedLeg extends OptLeg { label: string; kind: Kind; strike: string }
-interface BasketLeg { leg: PickedLeg; side: "BUY" | "SELL"; lots: number }
 
-const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const expiryText = (iso: string) => { const [, m, d] = iso.split("-").map(Number); return `${d} ${MON[m - 1]}`; };
+const expiryText = expiryLabel;   // "08 Dec", two-digit day like the SAHI app
 const strikeText = (s: string) => { const n = Number(s); return Number.isInteger(n) ? String(n) : n.toFixed(2); };
 /** the strike column: Indian digit grouping like the SAHI app (83,600 · 1,02,500) */
 const strikeCell = (s: string) => { const n = Number(s); return n.toLocaleString("en-IN", { maximumFractionDigits: 2 }); };
@@ -43,13 +41,13 @@ function loadPrefs(): Prefs {
   try { return { strikes: 0, showPct: true, ...JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") }; } catch { return { strikes: 0, showPct: true }; }
 }
 
-/** Basket switch: a dark knob with the basket icon; on = black track, knob on the right. */
+/** Basket switch: a dark knob with the basket icon; on = SAHI maroon track, white knob on the right. */
 function BasketSwitch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return (
     <button role="switch" aria-checked={on} aria-label="Basket" onClick={() => onChange(!on)}
-            className={`relative h-[26px] w-[40px] rounded-full border-[1.5px] border-ink transition-colors ${on ? "bg-ink" : "bg-transparent"}`}>
+            className={`relative h-[26px] w-[40px] rounded-full border-[1.5px] transition-colors ${on ? "bg-[#7a1149] border-[#7a1149]" : "bg-transparent border-ink"}`}>
       <span className={`absolute top-[2px] h-[19px] w-[19px] rounded-full grid place-items-center transition-all duration-200 ${on ? "left-[17px] bg-white" : "left-[2px] bg-[#333]"}`}>
-        <ShoppingBasket size={11} strokeWidth={2.4} color={on ? "#111" : "#fff"} />
+        <ShoppingBasket size={11} strokeWidth={2.4} color={on ? "#7a1149" : "#fff"} />
       </span>
     </button>
   );
@@ -75,11 +73,8 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const setPref = (p: Partial<Prefs>) => setPrefs((o) => { const n = { ...o, ...p }; try { localStorage.setItem(PREFS_KEY, JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const [basketOn, setBasketOn] = useState(false);
-  const [basket, setBasket] = useState<BasketLeg[]>([]);
-  const [review, setReview] = useState(false);
+  const [basket, setBasket] = useState<BasketItem[]>([]);
   const [product, setProduct] = useState<"INTRADAY" | "NRML">("NRML");
-  const [placing, setPlacing] = useState(false);
-  const [results, setResults] = useState<{ label: string; ok: boolean; text: string }[] | null>(null);
   const [picked, setPicked] = useState<PickedLeg | null>(null);
   const [analytics, setAnalytics] = useState(false);
   useEffect(() => {
@@ -90,12 +85,20 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
   }, [menu]);
 
   useEffect(() => { if (!expiries.includes(expiry)) setExpiry(expiries[0] ?? ""); }, [expiries, expiry]);
+  // chains of every expiry a basket leg touches (a leg can be moved to another expiry or strike from the basket sheet)
+  const chains = useRef(new Map<string, Row[]>());
+  const rowsFor = useCallback(async (e: string): Promise<StrikeRow[]> => {
+    const k = `${underlying}:${e}`;
+    let rows = chains.current.get(k);
+    if (!rows) { rows = (await api<Chain>(`/api/derivatives/${underlying}/chain?expiry=${e}`)).rows; chains.current.set(k, rows); }
+    return rows;
+  }, [underlying]);
   useEffect(() => {
     if (!expiry) return;
     let stop = false;
     setChain(null); setError("");
     const load = () => api<Chain>(`/api/derivatives/${underlying}/chain?expiry=${expiry}`)
-      .then((c) => { if (!stop) { setChain(c); setError(""); } })
+      .then((c) => { chains.current.set(`${underlying}:${expiry}`, c.rows); if (!stop) { setChain(c); setError(""); } })
       .catch((e) => !stop && setError(e.message));
     load();
     const t = setInterval(load, 15000);
@@ -157,34 +160,18 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
 
   const pick = (l: OptLeg, strike: string, kind: Kind) => {
     const leg: PickedLeg = { ...(live.get(l.symbol) ?? l), strike, kind, label: `${underlying} ${expiryText(expiry)} ${strikeText(strike)} ${kind}` };
-    if (basketOn) {
-      setBasket((b) => (b.some((x) => x.leg.symbol === l.symbol) ? b.filter((x) => x.leg.symbol !== l.symbol) : [...b, { leg, side: "BUY", lots: 1 }]));
+    if (basketOn) {   // tap: Buy -> Sell -> unselect
+      const c = { symbol: l.symbol, exchange: l.exchange, lot_size: l.lot_size, ltp: leg.ltp, strike, kind, expiry };
+      setBasket((b) => {
+        const at = b.findIndex((x) => x.c.symbol === l.symbol);
+        if (at < 0) return [...b, { c, side: "BUY" as const, lots: b.length ? b[0].lots : 1 }];
+        return b[at].side === "BUY" ? b.map((x, k) => (k === at ? { ...x, side: "SELL" as const } : x)) : b.filter((_, k) => k !== at);
+      });
       return;
     }
     setPicked(leg);
   };
-  const inBasket = (sym: string) => basket.find((x) => x.leg.symbol === sym);
-
-  const placeBasket = async () => {
-    if (!accountId || !basket.length) return;
-    setPlacing(true);
-    const out: { label: string; ok: boolean; text: string }[] = [];
-    for (const b of basket) {
-      try {
-        const r = await api<{ status: string; reject_reason: string | null }>(`/api/accounts/${accountId}/orders`, {
-          method: "POST",
-          json: { symbol: b.leg.symbol, exchange: b.leg.exchange, side: b.side, order_type: "MARKET", product, validity: "DAY",
-                  quantity: b.lots * b.leg.lot_size, idempotency_key: uuid() },
-        });
-        out.push({ label: `${b.side} ${b.leg.label}`, ok: r.status !== "REJECTED", text: r.reject_reason ?? r.status });
-      } catch (e) {
-        out.push({ label: `${b.side} ${b.leg.label}`, ok: false, text: (e as Error).message });
-      }
-    }
-    setResults(out);
-    setPlacing(false);
-    if (out.every((o) => o.ok)) setBasket([]);
-  };
+  const inBasket = (sym: string) => basket.find((x) => x.c.symbol === sym);
 
   /* ------------------------------------------------ cells */
   const legCells = (l: OptLeg | null, strike: string, kind: Kind, side: "left" | "right", cols: "both" | "single") => {
@@ -209,7 +196,7 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
     const cells = cols === "both" && side === "left" ? [oi, ltp] : [ltp, oi];
     return (
       <button disabled={!l} onClick={() => l && pick(l, strike, kind)}
-              className={`relative ${cols === "both" ? "col-span-2" : "col-span-2"} grid grid-cols-2 h-full text-center transition-colors active:bg-soft disabled:active:bg-transparent ${bk ? "bg-[#f1f1f1]" : "enabled:hover:bg-soft"}`}>
+              className={`relative ${cols === "both" ? "col-span-2" : "col-span-2"} grid grid-cols-2 h-full text-center transition-colors active:bg-soft disabled:active:bg-transparent ${bk ? (bk.side === "BUY" ? "bg-buybg" : "bg-sellbg") : "enabled:hover:bg-soft"}`}>
         {cells}
         {bk && <span className={`absolute top-1.5 ${side === "left" ? "left-1.5" : "right-1.5"} h-[18px] min-w-[18px] px-1 rounded-[5px] text-[11px] font-medium text-white grid place-items-center ${bk.side === "BUY" ? "bg-buy" : "bg-sell"}`}>
           {bk.side === "BUY" ? "B" : "S"}{bk.lots > 1 ? bk.lots : ""}</span>}
@@ -223,7 +210,7 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
     ...(strike === support ? [{ label: "OI support", cls: "bg-[#ddf3e7] text-[#16865c]" }] : []),
   ];
   const oiTags = (tags: { label: string; cls: string }[]) => tags.length > 0 && (
-    <span className="absolute inset-x-0 bottom-[4px] z-[2] flex flex-col items-center gap-[2px] pointer-events-none">
+    <span className="absolute left-1/2 -translate-x-1/2 bottom-[4px] z-[2] flex items-center gap-[3px] pointer-events-none">
       {tags.map((t) => <span key={t.label} className={`h-[15px] lg:h-[17px] px-[5px] lg:px-[7px] rounded-full whitespace-nowrap text-[10.5px] lg:text-[11.5px] leading-[15px] lg:leading-[17px] ${t.cls}`}>{t.label}</span>)}
     </span>
   );
@@ -326,7 +313,7 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
           <span className="grid place-items-center">LTP</span><span className="grid place-items-center">OI (K)</span>
         </div>
 
-        <div ref={boxRef} className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${basket.length ? "pb-24 lg:pb-0" : ""}`}>
+        <div ref={boxRef} className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${basket.length ? "pb-[300px] lg:pb-0" : basketOn ? "pb-28 lg:pb-0" : ""}`}>
         {error && <div className="px-4 py-6 text-[14px] text-down" role="alert">{error}</div>}
         {!chain && !error && <div className="p-4 space-y-3">{Array.from({ length: 8 }, (_, i) => <div key={i} className="skeleton h-10" />)}</div>}
 
@@ -339,7 +326,7 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
                 const tags = tagsOf(r.strike);
                 return (
                   <div className={`relative bg-[#fafafa] border-r border-[#e0dfe1] ${both ? "border-l" : ""} grid place-items-center text-[14px] lg:text-[17px] font-medium`}>
-                    <span className={tags.length > 1 ? "-translate-y-[14px]" : ""}>{strikeCell(r.strike)}</span>
+                    <span className={tags.length ? "-translate-y-[7px]" : ""}>{strikeCell(r.strike)}</span>
                     {oiTags(tags)}
                   </div>
                 );
@@ -354,15 +341,16 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
       </div>
 
 
-      {/* basket bar */}
-      {basketOn && basket.length > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 bg-white border-t border-line px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] flex items-center gap-3 lg:static lg:mt-3 lg:rounded-2xl lg:border">
-          <div className="flex-1 min-w-0">
-            <div className="text-[16px] font-medium">Basket · {basket.length} {basket.length === 1 ? "leg" : "legs"}</div>
-            <div className="text-[13px] text-muted truncate">{basket.map((b) => `${b.side === "BUY" ? "B" : "S"} ${strikeText(b.leg.strike)} ${b.leg.kind}`).join(" · ")}</div>
-          </div>
-          <button className="btn h-12 px-7 text-[16px] text-white bg-ink" onClick={() => { setResults(null); setReview(true); }}>Review</button>
+      {/* basket: hint while empty, then the SAHI-style panel */}
+      {basketOn && basket.length === 0 && (
+        <div className="fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] z-30 rounded-[18px] bg-[#101010] text-white px-4 py-3 shadow-float lg:static lg:inset-auto lg:mt-3">
+          <div className="text-[14px] font-medium">Tap any option contract to add to basket</div>
+          <div className="text-[12.5px] text-white/70 mt-0.5">Tap to toggle: Buy → Sell → Unselect</div>
         </div>
+      )}
+      {basketOn && (
+        <BasketPanel accountId={accountId} title={title} items={basket} setItems={setBasket} expiries={expiries} rowsFor={rowsFor}
+                     ltpOf={(c) => live.get(c.symbol)?.ltp ?? c.ltp} product={product} setProduct={setProduct} />
       )}
 
       <OptionsAnalyticsSheet open={analytics} onClose={() => setAnalytics(false)} underlying={underlying} expiry={expiry} />
@@ -390,48 +378,6 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
             </div>
           );
         })()}
-      </Sheet>
-
-      {/* basket review */}
-      <Sheet open={review} onClose={() => setReview(false)} label="Basket">
-        <div className="px-5 lg:px-6 pb-[calc(20px+env(safe-area-inset-bottom))]">
-          <h2 className="font-serif text-[24px] lg:text-[28px] text-center pt-3 pb-3">Basket</h2>
-          {basket.map((b, i) => (
-            <div key={b.leg.symbol} className="py-3.5 border-b border-line">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-[15.5px] truncate">{b.leg.label}</div>
-                  <div className="text-[13px] text-muted">LTP {ltpText((live.get(b.leg.symbol) ?? b.leg).ltp)} · {b.lots * b.leg.lot_size} qty</div>
-                </div>
-                <button aria-label="Remove" className="h-8 w-8 grid place-items-center text-muted" onClick={() => setBasket(basket.filter((_, k) => k !== i))}><X size={18} /></button>
-              </div>
-              <div className="mt-2.5 flex items-center justify-between gap-3">
-                <Segmented size="sm" items={[["BUY", "Buy"], ["SELL", "Sell"]]} value={b.side}
-                           onChange={(v) => setBasket(basket.map((x, k) => (k === i ? { ...x, side: v } : x)))} />
-                <div className="flex items-center gap-2">
-                  <button aria-label="Fewer lots" className="icon-btn-grey" onClick={() => setBasket(basket.map((x, k) => (k === i ? { ...x, lots: Math.max(1, x.lots - 1) } : x)))}><Minus size={16} /></button>
-                  <span className="w-14 text-center text-[15px] tabular-nums">{b.lots} lot{b.lots > 1 ? "s" : ""}</span>
-                  <button aria-label="More lots" className="icon-btn-grey" onClick={() => setBasket(basket.map((x, k) => (k === i ? { ...x, lots: x.lots + 1 } : x)))}><Plus size={16} /></button>
-                </div>
-              </div>
-            </div>
-          ))}
-          {basket.length > 0 && (
-            <div className="flex items-center justify-between gap-4 py-4">
-              <span className="text-[15.5px]">Product</span>
-              <Segmented size="sm" tone="light" items={[["INTRADAY", "Intraday"], ["NRML", "Carry forward"]]} value={product} onChange={setProduct} />
-            </div>
-          )}
-          {results && (
-            <div className="space-y-1.5 py-2">
-              {results.map((r, k) => <div key={k} className={`text-[13.5px] ${r.ok ? "text-up" : "text-down"}`}>{r.label}: {r.text}</div>)}
-            </div>
-          )}
-          {basket.length > 0
-            ? <button disabled={placing} className="btn w-full h-12 mt-2 text-[16px] text-white bg-ink" onClick={placeBasket}>
-                {placing ? "Placing…" : `Place ${basket.length} market order${basket.length > 1 ? "s" : ""}`}</button>
-            : <div className="py-6 text-center text-muted text-[14px]">{results ? "Basket placed." : "Tap option prices with Basket on to add legs."}</div>}
-        </div>
       </Sheet>
 
       <Sheet open={settings} onClose={() => setSettings(false)} label="Option chain settings">

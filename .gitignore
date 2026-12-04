@@ -18,3 +18,5 @@ dist/
 
 # release packages built by deploy/build-release.sh
 out/
+# NSE SPAN files parsed for hedged margin (re-downloaded automatically)
+span_cache/

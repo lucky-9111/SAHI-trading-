@@ -42,8 +42,8 @@ from app.models.market import Instrument
 from app.models.trading import ORDER_TYPES, WORKING_STATUSES
 from app.services import accounts as acct
 from app.trading import market_status as ms
-from app.trading import notify, pricing
-from app.trading.charges import CASH_PRODUCTS, DERIV_PRODUCTS, estimate_charges, q2, required_cash
+from app.trading import margin, notify, pricing
+from app.trading.charges import CASH_PRODUCTS, DERIV_PRODUCTS, estimate_charges, q2
 
 log = logging.getLogger(__name__)
 lock = threading.RLock()
@@ -293,8 +293,8 @@ def place_order(db: Session, account: TradingAccount, inst: Instrument, *, side:
         if not market.is_open and validity == "DAY" and mode == "REJECT":
             return _reject_new(db, order, closed_message(market))
         if not reducing and entry_ref is not None:
-            need = required_cash(inst.instrument_type, side, entry_ref, quantity, inst.strike) + \
-                estimate_charges(product, side, q2(entry_ref * quantity), inst.instrument_type, inst.exchange)
+            cash, _plan = margin.order_cash(db, account.id, inst, side, product, quantity, entry_ref, existing)
+            need = cash + estimate_charges(product, side, q2(entry_ref * quantity), inst.instrument_type, inst.exchange)
             if need > acct.get_balance(db, account.id):
                 return _reject_new(db, order, "Insufficient virtual funds")
         if not market.is_open:
@@ -367,7 +367,7 @@ def _fill(db: Session, order_id: int, expected_filled: int, qty: int, price: Dec
             if pos and pos.side != o.side:
                 return _fail(db, o.id, "Opposite position is open. Exit it first")
             notional = q2(price * qty)
-            cash = required_cash(inst.instrument_type, o.side, price, qty, inst.strike)
+            cash, mplan = margin.order_cash(db, o.account_id, inst, o.side, o.product, qty, price, pos)  # hedged F&O: portfolio margin
             charges = estimate_charges(o.product, o.side, notional, inst.instrument_type, inst.exchange)
             try:
                 acct.post_entry(db, account, "ORDER_FILL", -(cash + charges), f"{o.side} {qty} {inst.symbol} @ {price}", key)
@@ -383,6 +383,8 @@ def _fill(db: Session, order_id: int, expected_filled: int, qty: int, price: Dec
                                invested_amount=cash, entry_value=notional, entry_charges=charges, strategy_id=o.strategy_id,
                                opened_at=now)
                 db.add(pos)
+            if mplan is not None:
+                margin.apply_alloc(mplan, pos)
             if o.stop_loss is not None:
                 pos.stop_loss = o.stop_loss
             if o.target is not None:
@@ -602,11 +604,32 @@ def exit_position(db: Session, pos: Position, quantity: int | None, price: Decim
         pos.entry_charges -= entry_share
         if last:
             pos.status, pos.closed_at = "CLOSED", now
+        if margin.applies(inst) and inst.underlying:
+            _rebalance_margin(db, account, inst, ledger_key)
         if commit:
             db.commit()
         else:
             db.flush()
         return trade
+
+
+def _rebalance_margin(db: Session, account: TradingAccount, inst: Instrument, ledger_key: str | None) -> None:
+    """After an exit, the legs still open in that underlying may have lost (or gained) a hedge: block / release the difference so the
+    blocked cash equals their portfolio margin again. An exit never fails for this: when the cash is short it is logged and skipped."""
+    db.flush()
+    p = margin.rebalance(db, account.id, inst.underlying, inst.exchange)
+    if p is None:
+        return
+    if abs(p.delta) >= Decimal("0.01"):
+        what = "blocked" if p.delta > 0 else "released"
+        try:
+            acct.post_entry(db, account, "MARGIN_ADJUST", -p.delta, f"{inst.underlying} margin {what} after an exit",
+                            f"{ledger_key}-margin" if ledger_key else None)
+        except acct.LedgerError:
+            log.warning("account %s: %s margin rises by %s after an exit but cash is short; left as it was",
+                        account.id, inst.underlying, p.delta)
+            return
+    margin.apply_alloc(p)
 
 
 def modify_position(db: Session, pos: Position, stop_loss: Decimal | None, target: Decimal | None,

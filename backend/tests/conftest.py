@@ -33,6 +33,8 @@ def market_clock():
     sahi.provider._cache.clear()          # no candle / chain copy may leak from an earlier test
     sahi.provider._candle_last.clear()
     sahi.provider.ids_ready = True
+    from app.trading import span
+    span.store.clear()                    # no SPAN data unless a test installs it (margin falls back to the per-leg rule)
     market_status.set_clock(TRADING_TIME)
     pricing._fcache.clear()
     pricing._cache.clear()

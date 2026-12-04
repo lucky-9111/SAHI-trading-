@@ -62,7 +62,15 @@ Portfolio "Exit" button places a MARKET exit order, so exits follow the same mar
    stop.
 7. **Funds.** Funds are checked when the order is placed, using a reference price (limit, trigger or last price), and checked again on
    every fill. Funds are not blocked while an order is pending.
-8. **Margins and charges** are estimates (see `charges.py`).
+8. **F&O margin is hedged portfolio margin** (`app/trading/margin.py`): SPAN from NSE Clearing's own risk-parameter file (all legs of
+   one underlying together, over the exchange's 16 scenarios, plus calendar-spread and short-option-minimum charges) plus exposure margin
+   (index 2%, +2% on a short index option's expiry day; stocks from NSE's ELM file). Bought options never need less than their premium.
+   The file is downloaded and refreshed through the day by `app/trading/span.py` and cached next to the database. The blocked cash of
+   an underlying always equals its portfolio margin: a fill blocks or releases the difference, and so does an exit (a removed hedge can
+   raise the margin of what is left; when cash is short then, the exit still goes through and a warning is logged). Without SPAN data
+   (NSE unreachable, MCX, a contract newer than the file) the old per-leg rule in `charges.py` is used and labelled as an estimate.
+   Validation: SAHI showed Rs 2,25,439 for Sell 25700 CE + Sell 25700 PE + Buy 26000 PE + Buy 25500 PE (NIFTY 08 Dec 2026, 1 lot each);
+   the 04 Dec i1 SPAN file gives Rs 2,25,160.65. **Charges** are estimates (see `charges.py`).
 
 ## Reliability
 
