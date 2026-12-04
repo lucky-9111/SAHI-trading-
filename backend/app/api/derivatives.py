@@ -22,14 +22,15 @@ CHAIN_WINDOW = 15  # strikes on each side of ATM that are always shown (and pric
 
 
 def _spot(db: Session, underlying: str) -> dict:
-    """Spot price + the chart symbol for an underlying. ltp is None when market data is unavailable."""
+    """Spot price, the chart symbol and the spot's (exchange, token) for an underlying. ltp is None when market data is unavailable."""
     mcx = _contracts(db, underlying, "FUT", "MCX")
     if mcx:   # commodity: its price is the nearest future; chart that contract
         try:
             q = pricing.get_quotes([(mcx[0].exchange, mcx[0].token)]).get((mcx[0].exchange, mcx[0].token))
         except pricing.PriceUnavailable:
             q = None
-        return {"ltp": str(q.ltp) if q else None, "chart_symbol": mcx[0].symbol, "chart_exchange": "MCX"}
+        return {"ltp": str(q.ltp) if q else None, "chart_symbol": mcx[0].symbol, "chart_exchange": "MCX",
+                "exchange": mcx[0].exchange, "token": mcx[0].token}
     if underlying in INDEX_UNDERLYINGS:
         key = INDEX_UNDERLYINGS[underlying]
         _name, ex, tok = INDEX_BY_KEY[key]
@@ -38,14 +39,14 @@ def _spot(db: Session, underlying: str) -> dict:
         eq = db.scalar(select(Instrument).where(Instrument.exchange == "NSE", Instrument.symbol == underlying,
                                                 Instrument.instrument_type == "EQ"))
         if not eq:
-            return {"ltp": None, "chart_symbol": underlying, "chart_exchange": "NSE"}
+            return {"ltp": None, "chart_symbol": underlying, "chart_exchange": "NSE", "exchange": None, "token": None}
         ex, tok = eq.exchange, eq.token
         chart = {"chart_symbol": eq.symbol, "chart_exchange": eq.exchange}
     try:
         q = pricing.get_quotes([(ex, tok)]).get((ex, tok))
     except pricing.PriceUnavailable:
         q = None
-    return {"ltp": str(q.ltp) if q else None, **chart}
+    return {"ltp": str(q.ltp) if q else None, **chart, "exchange": ex, "token": tok}
 
 
 def atm_reference(db: Session, underlying: str, expiry: date, spot: Decimal | None) -> Decimal | None:
@@ -132,6 +133,8 @@ def expiries(underlying: str, _: User = Depends(current_user), db: Session = Dep
     return {
         "underlying": u, "is_index": u in INDEX_UNDERLYINGS, "spot": sp["ltp"], "chart_symbol": sp["chart_symbol"],
         "chart_exchange": sp["chart_exchange"],
+        # the spot's live feed key (index / stock / commodity future): the option chain's spot line follows its ticks
+        "spot_exchange": sp["exchange"], "spot_token": sp["token"],
         "lot_size": (futs[0].lot_size if futs else _contracts(db, u, "OPT")[0].lot_size),
         "futures": [{"instrument_id": f.id, "symbol": f.symbol, "exchange": f.exchange, "token": f.token, "expiry": f.expiry.isoformat(), "lot_size": f.lot_size,
                      **({**quote_dict(quotes[(f.exchange, f.token)]), "oi": quotes[(f.exchange, f.token)].oi}

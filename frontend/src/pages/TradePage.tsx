@@ -24,6 +24,8 @@ const INDEX_NAMES = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"];
 type Future = FutureRow;
 interface Fno {
   underlying: string; is_index: boolean; spot: string | null; chart_symbol: string; chart_exchange: string;
+  /** the spot's live feed key (index, stock or commodity future) */
+  spot_exchange?: string | null; spot_token?: string | null;
   lot_size: number; futures: Future[]; option_expiries: string[];
 }
 interface Leg { instrument_id: number; symbol: string; lot_size: number; ltp: string | null; pct: string | null; token?: string; exchange?: string }
@@ -130,6 +132,9 @@ export default function TradePage() {
 
   const fut = fno?.futures.find((f) => f.symbol === futSym);
   const futLive = useLiveTick(fut?.exchange ?? "NFO", fut?.token);
+  // the underlying's spot, tick by tick (an index has no quote row: without this it stayed at the price the page opened with)
+  const spotLive = useLiveTick(fno?.spot_exchange ?? undefined, fno?.spot_token ?? undefined);
+  const fnoSpot = spotLive.fresh && spotLive.tick ? spotLive.tick.ltp : fno?.spot != null ? Number(fno.spot) : null;
   // contract page: a future picked from the Futures sheet (or a commodity's near-month contract)
   const futureMode = seg === "futures" && !!fut && (fut.symbol === futParam || (isCommodity && !futParam));
   const futLtp = futLive.fresh && futLive.tick ? futLive.tick.ltp : fut?.ltp != null ? Number(fut.ltp) : null;
@@ -185,8 +190,10 @@ export default function TradePage() {
   const chartSymbol = futureMode ? fut!.symbol : isStock && seg === "equity" ? symbol : fno?.chart_symbol ?? null;
   const chartExchange = futureMode ? fut!.exchange ?? "NFO" : isStock && seg === "equity" ? exchange : fno?.chart_exchange ?? exchange;
   // an index: price and day change from its snapshot (polled), the F&O spot until that arrives
-  const idxChange = isIndexU && snap?.ltp != null && snap.prev_close ? snap.ltp - snap.prev_close : null;
-  const headPrice = futureMode ? futLtp : isStock ? liveQuote?.ltp : isIndexU && snap?.ltp != null ? snap.ltp : fno?.spot;
+  const idxNow = !isIndexU ? null : spotLive.fresh && spotLive.tick ? spotLive.tick.ltp : snap?.ltp ?? null;
+  const idxChange = idxNow != null && snap?.prev_close ? idxNow - snap.prev_close : null;
+  const idxPct = idxChange != null && snap?.prev_close ? (idxChange / snap.prev_close) * 100 : null;
+  const headPrice = futureMode ? futLtp : isStock ? liveQuote?.ltp : idxNow ?? fnoSpot;
 
   const contract: Contract | null =
     seg === "equity" && isStock ? { symbol, exchange, itype: "EQ", lot: 1, token: liveQuote?.token, pct: liveQuote?.pct, label: displayName(symbol) }
@@ -221,7 +228,7 @@ export default function TradePage() {
         {futureMode
           ? futChange != null && <span className={`text-[14.5px] lg:text-[19px] truncate ${pnlClass(futChange)}`}>{changeText(futChange.toFixed(2), futPct != null ? futPct.toFixed(2) : null)}</span>
           : isStock ? liveQuote && <span className={`text-[14.5px] lg:text-[19px] truncate ${pnlClass(liveQuote.change ?? 0)}`}>{changeText(liveQuote.change, liveQuote.pct)}</span>
-            : idxChange != null && <span className={`text-[14.5px] lg:text-[19px] truncate ${pnlClass(idxChange)}`}>{changeText(idxChange.toFixed(2), ((idxChange / snap!.prev_close!) * 100).toFixed(2))}</span>}
+            : idxChange != null && <span className={`text-[14.5px] lg:text-[19px] truncate ${pnlClass(idxChange)}`}>{changeText(idxChange.toFixed(2), idxPct!.toFixed(2))}</span>}
         <span className="text-muted text-[14px] lg:text-[15px] shrink-0">{isCommodity ? "MCX" : futureMode ? "NSE" : isIndexU ? "Index" : exchange}</span>
       </div>
     </div>
@@ -238,10 +245,11 @@ export default function TradePage() {
     return (
       <div className="lg:grid lg:grid-cols-[1fr_360px] lg:gap-5 lg:items-start">
         <div className="min-w-0">
+          {/* spot: the live tick; without one (feed down) the chain's own spot, reloaded every 15 s */}
           <OptionChainScreen underlying={fno.underlying} title={isIndexU ? displayName(symbol) : symbol} venue={isIndexU ? "Index" : "NSE"}
-                             spot={isStock ? (liveQuote?.ltp != null ? Number(liveQuote.ltp) : null) : fno.spot != null ? Number(fno.spot) : null}
-                             change={isStock && liveQuote?.change != null ? Number(liveQuote.change) : null}
-                             pct={isStock && liveQuote?.pct != null ? Number(liveQuote.pct) : null}
+                             spot={isStock ? (liveQuote?.ltp != null ? Number(liveQuote.ltp) : null) : spotLive.fresh && spotLive.tick ? spotLive.tick.ltp : null}
+                             change={isStock ? (liveQuote?.change != null ? Number(liveQuote.change) : null) : idxChange}
+                             pct={isStock ? (liveQuote?.pct != null ? Number(liveQuote.pct) : null) : idxPct}
                              expiries={fno.option_expiries}
                              onChart={() => nav(stockUrl, { replace: true })} onSearch={() => openSearch()}
                              onScalper={() => nav(`/scalper?symbol=${encodeURIComponent(fno.underlying)}`)}
@@ -308,7 +316,7 @@ export default function TradePage() {
           {subView && (
             <button onClick={() => nav(stockUrl)} className="row-hl w-full flex items-center gap-3 px-4 lg:px-0 py-4 mb-4 border-y border-line text-left active:bg-soft">
               <span className="text-[16px] lg:text-[18px] font-medium flex-1 truncate">{isIndexU ? displayName(symbol) : symbol}</span>
-              <span className="text-[16px] lg:text-[17px] tabular-nums">{isStock ? (liveQuote?.ltp != null ? price(liveQuote.ltp) : "—") : fno?.spot != null ? price(fno.spot) : "—"}</span>
+              <span className="text-[16px] lg:text-[17px] tabular-nums">{isStock ? (liveQuote?.ltp != null ? price(liveQuote.ltp) : "—") : fnoSpot != null ? price(fnoSpot) : "—"}</span>
               {isStock && liveQuote && <span className={`text-[15px] lg:text-[16px] tabular-nums ${pnlClass(liveQuote.change ?? 0)}`}>{changeText(liveQuote.change, liveQuote.pct)}</span>}
               <ChevronRight size={20} className="text-muted shrink-0" />
             </button>
@@ -353,7 +361,7 @@ export default function TradePage() {
       </div>
       {fno && (
         <FuturesSheet open={futuresOpen} onClose={() => setFuturesOpen(false)} underlying={isCommodity ? displayName(fno.underlying) : fno.underlying} futures={fno.futures}
-                      spot={isCommodity ? null : isStock && liveQuote?.ltp ? Number(liveQuote.ltp) : fno.spot ? Number(fno.spot) : null}
+                      spot={isCommodity ? null : isStock && liveQuote?.ltp ? Number(liveQuote.ltp) : fnoSpot}
                       onPick={(f) => { setFuturesOpen(false); window.scrollTo({ top: 0, behavior: "smooth" }); openFuture(f); }} />
       )}
       {orderSheet}
