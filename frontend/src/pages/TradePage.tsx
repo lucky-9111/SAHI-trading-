@@ -268,7 +268,7 @@ export default function TradePage() {
   return (
     <div className="pb-[calc(84px+env(safe-area-inset-bottom))] lg:pb-0">
       {/* phone header */}
-      <div className="lg:hidden sticky top-0 z-30 bg-white">
+      <div className="lg:hidden sticky top-0 z-30 bg-panel">
         <BackBar title={title} right={<>
           <button aria-label="Search" className="h-10 w-10 grid place-items-center rounded-full transition-colors active:bg-soft" onClick={() => openSearch()}><Search size={23} strokeWidth={1.8} /></button>
           <button aria-label="More" className="h-10 w-9 grid place-items-center rounded-full transition-colors active:bg-soft" onClick={() => setMenuOpen(!menuOpen)}><EllipsisVertical size={23} strokeWidth={2} /></button>
@@ -276,7 +276,7 @@ export default function TradePage() {
         {menuOpen && (
           <>
             <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
-            <div className="fixed right-3 top-14 z-50 w-56 rounded-2xl bg-white shadow-float border border-line py-1.5 animate-fade">
+            <div className="fixed right-3 top-14 z-50 w-56 rounded-2xl bg-pop shadow-float border border-line py-1.5 animate-fade">
               {isStock && <button className="w-full text-left px-4 py-3 text-[15.5px] active:bg-soft disabled:text-muted" disabled={saved}
                                   onClick={() => { setMenuOpen(false); addToWatchlist(); }}>{saved ? "Added to watchlist" : "Add to watchlist"}</button>}
               <button className="w-full text-left px-4 py-3 text-[15.5px] active:bg-soft" onClick={() => { setMenuOpen(false); nav("/positions"); }}>My positions</button>
@@ -291,7 +291,7 @@ export default function TradePage() {
         {isStock && <button className="btn-ghost" disabled={saved} onClick={addToWatchlist}>{saved ? "Added to watchlist" : "Add to watchlist"}</button>}
       </div>
       {/* Chart · Options analytics · Fundamentals */}
-      <div className="sticky top-14 lg:static z-20 bg-white">
+      <div className="sticky top-14 lg:static z-20 bg-panel">
         <Tabs size="lg" value={tab} onChange={setTab} className="lg:mb-1"
               items={[
                 { value: "chart" as const, label: "Chart" },
@@ -330,7 +330,7 @@ export default function TradePage() {
           </div>
 
           {snapSym && (
-            <div className="border-t-2 border-[#e8e8e8]">
+            <div className="border-t-2 border-[#e8e8e8] dark:border-[#2e2e2e]">
               {!snap?.is_index && !isIndexU && <MarketDepth snap={snap} />}
               <div className={!isIndexU ? "border-t border-line mt-4" : ""}>
                 <LiveSnapshot snap={snap} ltp={headPrice != null ? Number(headPrice) : null} />
@@ -353,7 +353,7 @@ export default function TradePage() {
       </div>
 
       {/* phone: Buy / Sell bar */}
-      <div className="lg:hidden fixed inset-x-0 bottom-0 z-30 bg-white border-t border-line px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] grid grid-cols-2 gap-3">
+      <div className="lg:hidden fixed inset-x-0 bottom-0 z-30 bg-panel border-t border-line px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] grid grid-cols-2 gap-3">
         {contract ? (
           <>
             <button className="btn h-12 text-[16.5px] text-white bg-buy" onClick={() => setSheet("BUY")}>Buy</button>
@@ -361,7 +361,7 @@ export default function TradePage() {
           </>
         ) : isIndexU && seg !== "options" && fno && fno.option_expiries.length ? (
           // an index is not traded itself: its page leads into the Options Scalper (like the SAHI app's index page)
-          <button className="col-span-2 btn h-12 text-[16.5px] text-white bg-ink flex items-center justify-center gap-2.5"
+          <button className="col-span-2 btn h-12 text-[16.5px] text-onink bg-ink flex items-center justify-center gap-2.5"
                   onClick={() => nav(`/scalper?symbol=${encodeURIComponent(fno.underlying)}`)}>
             <span className="h-7 w-7 rounded-lg bg-[#7a1149] grid place-items-center"><Zap size={16} strokeWidth={2.2} color="#fff" /></span>Enter Options Scalper
           </button>

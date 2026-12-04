@@ -76,7 +76,7 @@ export function Segmented<T extends string>({ items, value, onChange, tone = "da
   return (
     <div ref={wrap} role="group" aria-label={label} className={`seg ${className}`}>
       {pill && <span className={`absolute top-1 bottom-1 rounded-full transition-all duration-300 ease-[cubic-bezier(.2,.8,.2,1)] ${
-        tone === "dark" ? "bg-ink" : "bg-white shadow-[0_1px_2px_rgba(0,0,0,.08)]"}`} style={{ left: pill.left, width: pill.width }} />}
+        tone === "dark" ? "bg-ink" : "bg-panel shadow-[0_1px_2px_rgba(0,0,0,.08)]"}`} style={{ left: pill.left, width: pill.width }} />}
       {items.map(([v, l]) => {
         const off = disabled.includes(v);
         const on = value === v;
@@ -84,7 +84,7 @@ export function Segmented<T extends string>({ items, value, onChange, tone = "da
           <button key={v} ref={(el) => { refs.current[v] = el; }} type="button" aria-pressed={on} disabled={off}
                   onClick={() => onChange(v)}
                   className={`relative z-10 rounded-full whitespace-nowrap transition-colors duration-200 flex items-center gap-1.5 select-none ${pad} ${
-                    on ? (tone === "dark" ? "text-white font-medium" : "text-ink font-medium") : off ? "text-faint" : "text-ink/80 hover:text-ink"}`}>
+                    on ? (tone === "dark" ? "text-onink font-medium" : "text-ink font-medium") : off ? "text-faint" : "text-ink/80 hover:text-ink"}`}>
             {l}
           </button>
         );
@@ -143,7 +143,7 @@ export function PageTitle({ children, right }: { children: ReactNode; right?: Re
 export function BackBar({ right, title }: { right?: ReactNode; title?: ReactNode }) {
   const nav = useNavigate();
   return (
-    <div className="sticky top-0 z-20 bg-white/95 backdrop-blur flex items-center justify-between px-3 h-14">
+    <div className="sticky top-0 z-20 bg-panel/95 backdrop-blur flex items-center justify-between px-3 h-14">
       <button aria-label="Back" className="h-10 w-10 grid place-items-center rounded-full transition-colors hover:bg-soft active:bg-soft" onClick={() => (history.length > 1 ? nav(-1) : nav("/"))}>
         <ChevronLeft size={28} strokeWidth={1.8} className="h-[25px] w-[25px] lg:h-7 lg:w-7" />
       </button>
@@ -226,7 +226,7 @@ export function Sheet({ open, onClose, children, label }: { open: boolean; onClo
     <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true" aria-label={label}>
       <div className="absolute inset-0 bg-black/45 animate-backdrop" onClick={onClose} />
       <div className="absolute inset-x-0 bottom-0 lg:inset-0 lg:grid lg:place-items-center pointer-events-none">
-        <div className="pointer-events-auto bg-white rounded-t-[28px] lg:rounded-[28px] shadow-sheet animate-sheet lg:animate-fade max-h-[92vh] lg:max-h-[88vh] w-full lg:w-[440px] flex flex-col"
+        <div className="pointer-events-auto bg-panel rounded-t-[28px] lg:rounded-[28px] shadow-sheet animate-sheet lg:animate-fade max-h-[92vh] lg:max-h-[88vh] w-full lg:w-[440px] flex flex-col"
              style={{ transform: dy ? `translateY(${dy}px)` : undefined, transition: start.current === null ? "transform .2s" : "none" }}>
           <div className="pt-2.5 pb-1 grid place-items-center cursor-grab touch-none lg:hidden"
                onPointerDown={(e) => { start.current = e.clientY; (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
@@ -246,8 +246,8 @@ export function Sheet({ open, onClose, children, label }: { open: boolean; onClo
 export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}
-            className={`relative h-[32px] w-[58px] shrink-0 rounded-full border-[1.5px] transition-colors duration-200 ${on ? "bg-ink border-ink" : "bg-white border-ink"}`}>
-      <span className={`absolute top-[4px] h-[21px] w-[21px] rounded-full transition-all duration-200 ${on ? "left-[30px] bg-white" : "left-[4px] bg-[#444]"}`} />
+            className={`relative h-[32px] w-[58px] shrink-0 rounded-full border-[1.5px] transition-colors duration-200 ${on ? "bg-ink border-ink" : "bg-panel border-ink"}`}>
+      <span className={`absolute top-[4px] h-[21px] w-[21px] rounded-full transition-all duration-200 ${on ? "left-[30px] bg-onink" : "left-[4px] bg-[#444] dark:bg-[#bdbdbd]"}`} />
     </button>
   );
 }

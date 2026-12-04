@@ -53,8 +53,8 @@ export default function SearchOverlay() {
   };
   const recent = readRecent();
   return (
-    <div className="fixed inset-0 z-50 bg-white lg:bg-black/40 lg:grid lg:place-items-start lg:pt-24 animate-backdrop" onClick={() => setOpts(null)}>
-      <div className="h-full lg:h-auto lg:max-h-[70vh] lg:w-[620px] lg:mx-auto bg-white lg:rounded-[24px] lg:shadow-float flex flex-col overflow-hidden animate-fade"
+    <div className="fixed inset-0 z-50 bg-panel lg:bg-black/40 lg:grid lg:place-items-start lg:pt-24 animate-backdrop" onClick={() => setOpts(null)}>
+      <div className="h-full lg:h-auto lg:max-h-[70vh] lg:w-[620px] lg:mx-auto bg-pop lg:rounded-[24px] lg:shadow-float flex flex-col overflow-hidden animate-fade"
            onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 px-3 pt-safe h-[68px] border-b border-line">
           <button aria-label="Close search" className="h-10 w-10 grid place-items-center rounded-full active:bg-soft lg:hidden" onClick={() => setOpts(null)}>
@@ -69,7 +69,7 @@ export default function SearchOverlay() {
                  }}
                  placeholder={opts.placeholder ?? "Search stocks, indices, commodities"}
                  className="flex-1 h-11 text-[16px] lg:text-[17px] outline-none placeholder:text-faint bg-transparent" />
-          {q && <button aria-label="Clear" className="h-9 w-9 grid place-items-center rounded-full bg-panel2 transition-colors hover:bg-[#e2e2e2]" onClick={() => setQ("")}><X size={16} /></button>}
+          {q && <button aria-label="Clear" className="h-9 w-9 grid place-items-center rounded-full bg-panel2 transition-colors hover:bg-[#e2e2e2] dark:hover:bg-[#3a3a3a]" onClick={() => setQ("")}><X size={16} /></button>}
         </div>
         <div ref={list} className="flex-1 overflow-y-auto overscroll-contain px-4">
           {!q.trim() && recent.length > 0 && (

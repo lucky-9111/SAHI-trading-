@@ -51,12 +51,12 @@ export function DevBroker() {
       <ErrorBox text={error} />
       {data && <>
         <Panel title={<>Overall <Badge tone={!data.configured ? "fail" : data.errors + data.rate_limited ? "warn" : "ok"}>{!data.configured ? "Not set up" : data.errors + data.rate_limited ? "Check" : "OK"}</Badge></>}
-               right={<><select className="rounded-full border border-line px-3 py-1.5 text-[13px] bg-white" value={win} onChange={(e) => setWin(Number(e.target.value))}>
+               right={<><select className="rounded-full border border-line px-3 py-1.5 text-[13px] bg-panel" value={win} onChange={(e) => setWin(Number(e.target.value))}>
                  <option value={900}>last 15 min</option><option value={3600}>last hour</option><option value={21600}>last 6 hours</option><option value={86400}>last 24 hours</option></select>
                  <Btn onClick={() => api<{ ok: boolean; ms: number; detail: string }>("/api/dev/broker/probe", { method: "POST" }).then(setProbe).catch((e) => setProbe({ ok: false, ms: 0, detail: e.message }))}>Probe now</Btn></>}>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
             <Stat label="Calls" value={data.calls} /><Stat label="Errors" value={data.errors} tone={data.errors ? "text-sell" : ""} />
-            <Stat label="Rate limited (403 / 429)" value={data.rate_limited} tone={data.rate_limited ? "text-[#b26a00]" : ""} />
+            <Stat label="Rate limited (403 / 429)" value={data.rate_limited} tone={data.rate_limited ? "text-[#b26a00] dark:text-[#e0a24a]" : ""} />
             <Stat label="Broker session" value={<span className="text-[15px]">{data.provider.state}</span>} />
           </div>
           <div className="text-[13px] text-muted mt-2">{data.provider.reason}</div>
@@ -125,7 +125,7 @@ export function DevSwitches() {
               <div className="text-[13.5px] text-muted mt-1">{s.help}</div>
               <div className="text-[12px] text-faint mt-1 font-mono">{s.name}</div>
             </div>
-            <button onClick={() => flip(s)} className={`rounded-full px-4 py-2 text-[13.5px] font-medium ${s.on ? "border border-sell/50 text-sell hover:bg-sellbg/50" : "bg-ink text-white"}`}>{s.on ? "Turn off" : "Turn on"}</button>
+            <button onClick={() => flip(s)} className={`rounded-full px-4 py-2 text-[13.5px] font-medium ${s.on ? "border border-sell/50 text-sell hover:bg-sellbg/50" : "bg-ink text-onink"}`}>{s.on ? "Turn off" : "Turn on"}</button>
           </div>))}
       </div>
     </Page>
@@ -238,7 +238,7 @@ export function DevLogs() {
   useEffect(() => { if (follow && box.current) box.current.scrollTop = box.current.scrollHeight; }, [data, follow]);
   return (
     <Page title="Live logs" right={<div className="flex items-center gap-3 text-[13px]">
-      <select className="rounded-full border border-line px-3 py-1.5 bg-white" value={level} onChange={(e) => setLevel(e.target.value)}>
+      <select className="rounded-full border border-line px-3 py-1.5 bg-panel" value={level} onChange={(e) => setLevel(e.target.value)}>
         <option value="">all lines</option><option value="WARNING">warnings and errors</option><option value="ERROR">errors only</option></select>
       <label className="flex items-center gap-1.5"><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />follow (3 s)</label>
       {data && <span className="text-muted">{(data.bytes / 1024).toFixed(0)} KB</span>}</div>}

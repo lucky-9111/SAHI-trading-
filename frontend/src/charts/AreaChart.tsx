@@ -1,6 +1,7 @@
 import { AreaSeries, ColorType, createChart, LineStyle, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
 import { useEffect, useRef } from "react";
 import { useCandles } from "./useCandles";
+import { useIsDark } from "../theme";
 import { useLiveTick } from "../utils/liveSocket";
 import type { Candle } from "./CandleChart";
 
@@ -13,6 +14,7 @@ export default function AreaChart({ symbol, exchange, height = 380, prevClose }:
   const series = useRef<ISeriesApi<"Area"> | null>(null);
   const last = useRef<{ time: number; value: number } | null>(null);
   const { data, error } = useCandles<CandleResponse>(symbol, exchange, "1m");
+  const dark = useIsDark();
 
   // only the latest session
   const points = (() => {
@@ -23,26 +25,26 @@ export default function AreaChart({ symbol, exchange, height = 380, prevClose }:
   })();
   const ref = prevClose ?? points[0]?.value;
   const down = points.length > 0 && ref != null && points[points.length - 1].value < ref;
-  const stroke = down ? "#e0457b" : "#1a9a6b";
+  const stroke = down ? (dark ? "#e8607f" : "#e0457b") : (dark ? "#2bb383" : "#1a9a6b");
   const fill = down ? "rgba(224,69,123,.14)" : "rgba(26,154,107,.14)";
 
   useEffect(() => {
     if (!el.current || !points.length) return;
     const c = createChart(el.current, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "#ffffff" }, textColor: "#777", fontFamily: "Figtree, system-ui, sans-serif", fontSize: 13 },
-      grid: { vertLines: { visible: false }, horzLines: { color: "#e6e6e6", style: LineStyle.Dashed } },
+      layout: { background: { type: ColorType.Solid, color: dark ? "#171717" : "#ffffff" }, textColor: dark ? "#6e6e6e" : "#777", fontFamily: "Figtree, system-ui, sans-serif", fontSize: 13 },
+      grid: { vertLines: { visible: false }, horzLines: { color: dark ? "#2a2a2a" : "#e6e6e6", style: LineStyle.Dashed } },
       rightPriceScale: { borderVisible: false },
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
       crosshair: { mode: 0 },
       handleScroll: false, handleScale: false,
     });
-    const s = c.addSeries(AreaSeries, { lineColor: stroke, topColor: fill, bottomColor: "rgba(255,255,255,0)", lineWidth: 2, priceLineVisible: false, lastValueVisible: true });
+    const s = c.addSeries(AreaSeries, { lineColor: stroke, topColor: fill, bottomColor: dark ? "rgba(23,23,23,0)" : "rgba(255,255,255,0)", lineWidth: 2, priceLineVisible: false, lastValueVisible: true });
     s.setData(points.map((p) => ({ time: p.time as UTCTimestamp, value: p.value })));
     c.timeScale().fitContent();
     chart.current = c; series.current = s; last.current = points[points.length - 1];
     return () => { c.remove(); chart.current = null; series.current = null; };
-  }, [data, stroke]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, stroke, dark]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const { tick, fresh } = useLiveTick(data?.exchange, data?.token);
   useEffect(() => {

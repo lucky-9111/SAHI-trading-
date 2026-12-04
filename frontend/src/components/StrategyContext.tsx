@@ -28,7 +28,7 @@ export function useSymbolContext(symbol: string, exchange: string, refreshKey: n
 }
 
 function Badge({ name }: { name: string }) {
-  return <span className="inline-block rounded-full bg-ink text-white text-xs font-medium px-2.5 py-0.5">{name}</span>;
+  return <span className="inline-block rounded-full bg-ink text-onink text-xs font-medium px-2.5 py-0.5">{name}</span>;
 }
 
 /** Shows which strategy was chosen when the user entered trades in this symbol. */
@@ -53,7 +53,7 @@ export default function StrategyContext({ ctx }: { ctx: SymbolContext | null }) 
       {ctx.orders.map((o) => (
         <div key={o.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <Badge name={o.strategy} />
-          <span className="text-[#b26a00]">Pending {o.order_type.toLowerCase()}</span>
+          <span className="text-[#b26a00] dark:text-[#e0a24a]">Pending {o.order_type.toLowerCase()}</span>
           <span>{o.side} {o.symbol} · {o.quantity}{o.limit_price ? ` @ ${inr(o.limit_price)}` : ""}</span>
         </div>
       ))}

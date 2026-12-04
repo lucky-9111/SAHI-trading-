@@ -1,5 +1,6 @@
 import { ColorType, createChart, LineSeries, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
 import { useEffect, useRef, useState } from "react";
+import { useIsDark } from "../theme";
 import { rsi, rsiDivergences } from "../utils/indicators";
 import type { Candle } from "./CandleChart";
 import { AXIS_WIDTH, nextBar, putBar, type ChartSync } from "./chartUtils";
@@ -18,15 +19,16 @@ export default function RsiPane({ candles, live, tfSeconds, sync, height = 112 }
   const barsRef = useRef<Candle[]>([]);
   const bandRef = useRef<HTMLDivElement>(null);
   const [value, setValue] = useState<number | null>(null);
+  const dark = useIsDark();
 
   useEffect(() => {
     if (!el.current) return;
     const chart = createChart(el.current, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#333333", fontSize: 11.5,
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: dark ? "#a3a3a3" : "#333333", fontSize: 11.5,
                 fontFamily: "Figtree, Inter, system-ui, sans-serif" },
       grid: { vertLines: { visible: false }, horzLines: { visible: false } },
-      rightPriceScale: { borderColor: "#e6e8eb", minimumWidth: AXIS_WIDTH, scaleMargins: { top: 0.08, bottom: 0.08 } },
+      rightPriceScale: { borderColor: dark ? "#2e2e2e" : "#e6e8eb", minimumWidth: AXIS_WIDTH, scaleMargins: { top: 0.08, bottom: 0.08 } },
       timeScale: { visible: false, rightOffset: 4 },
       crosshair: { mode: 0, horzLine: { visible: false, labelVisible: false } },
       handleScale: { axisPressedMouseMove: { price: false, time: true } },
@@ -44,7 +46,7 @@ export default function RsiPane({ candles, live, tfSeconds, sync, height = 112 }
       },
     });
     series.setData(candles.map((c, i) => (r[i] != null ? { time: c.time as UTCTimestamp, value: r[i]! } : { time: c.time as UTCTimestamp })));
-    [70, 50, 30].forEach((p) => series.createPriceLine({ price: p, color: "#8a8f98", lineWidth: 1, lineStyle: 1, axisLabelVisible: false, title: "" }));
+    [70, 50, 30].forEach((p) => series.createPriceLine({ price: p, color: dark ? "#5a5f66" : "#8a8f98", lineWidth: 1, lineStyle: 1, axisLabelVisible: false, title: "" }));
     seriesRef.current = series;
     setValue(r.at(-1) ?? null);
 
@@ -58,7 +60,7 @@ export default function RsiPane({ candles, live, tfSeconds, sync, height = 112 }
     });
     const unSync = sync?.add(chart);
     return () => { unSync?.(); chart.remove(); chartRef.current = null; seriesRef.current = null; };
-  }, [candles]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [candles, dark]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // the light blue 30-70 band follows the pane's scale
   useEffect(() => {
@@ -88,10 +90,10 @@ export default function RsiPane({ candles, live, tfSeconds, sync, height = 112 }
   }, [live, tfSeconds]);
 
   return (
-    <div className="relative w-full bg-white" style={{ height }}>
+    <div className="relative w-full bg-panel" style={{ height }}>
       <div ref={bandRef} data-rsi-band className="absolute left-0 top-0 pointer-events-none" style={{ background: "rgba(33,150,243,0.11)" }} />
       <div ref={el} className="relative w-full h-full" />
-      <div className="absolute left-2 top-1 pointer-events-none text-[12px] lg:text-[13px] text-[#555] z-[3]">
+      <div className="absolute left-2 top-1 pointer-events-none text-[12px] lg:text-[13px] text-[#555] dark:text-[#a3a3a3] z-[3]">
         RSI Divergence Indicator ({PERIOD}): <span style={{ color: LINE }}>{value != null ? value.toFixed(2) : "—"}</span>
       </div>
     </div>

@@ -48,7 +48,7 @@ function loadDrawings(key: string): Drawing[] {
 function Tool({ top, label, onClick, on }: { top: ReactNode; label: string; onClick: () => void; on?: boolean }) {
   return (
     <button onClick={onClick}
-            className={`min-w-0 h-[46px] lg:h-[52px] rounded-[12px] border flex flex-col items-center justify-center gap-[1px] px-1 press active:bg-soft ${on ? "border-ink" : "border-line hover:border-[#cfcfcf]"}`}>
+            className={`min-w-0 h-[46px] lg:h-[52px] rounded-[12px] border flex flex-col items-center justify-center gap-[1px] px-1 press active:bg-soft ${on ? "border-ink" : "border-line hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]"}`}>
       <span className="h-[18px] flex items-center text-[13.5px] lg:text-[14.5px] leading-none text-ink">{top}</span>
       <span className="text-[12.5px] lg:text-[13.5px] leading-tight text-ink truncate max-w-full">{label}</span>
     </button>
@@ -61,7 +61,7 @@ function IntervalGrid({ items, value, onPick }: { items: [string, string][]; val
     <div className="grid grid-cols-3 gap-x-3 gap-y-3">
       {items.map(([t, label]) => (
         <button key={t} onClick={() => onPick(t)}
-                className={`h-[32px] rounded-full flex items-center justify-center gap-2 text-[15.5px] press ${t === value ? "border-[1.5px] border-ink text-ink" : "border border-line text-[#444] hover:border-[#cfcfcf]"}`}>
+                className={`h-[32px] rounded-full flex items-center justify-center gap-2 text-[15.5px] press ${t === value ? "border-[1.5px] border-ink text-ink" : "border border-line text-[#444] dark:text-[#bdbdbd] hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]"}`}>
           {label}{t === value && <Check size={16} strokeWidth={1.8} />}
         </button>
       ))}
@@ -163,7 +163,7 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
   const wrapRef = useRef<HTMLDivElement>(null);
 
   return (
-    <div ref={wrapRef} className={full ? "fixed inset-0 z-[65] bg-white flex flex-col pt-safe" : ""}>
+    <div ref={wrapRef} className={full ? "fixed inset-0 z-[65] bg-panel flex flex-col pt-safe" : ""}>
       {full && (
         <div className="h-14 shrink-0 flex items-center justify-between px-4 border-b border-line">
           <span className="text-[16px] font-medium truncate">{symbol} · {interval[1]}</span>
@@ -222,7 +222,7 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
               {([["range", <ArrowLeftRight size={18} strokeWidth={1.8} />, "Range"], ["indicators", <span className="font-serif italic text-[16px]">fx</span>, "Indicator"],
                  ["drawing", <Pencil size={17} strokeWidth={1.7} />, "Drawing"], ["settings", <Settings size={18} strokeWidth={1.7} />, "Settings"]] as const).map(([k, icon, label]) => (
                 <button key={k} onClick={() => { onMenuClose?.(); setSheet(k); }}
-                        className="h-[44px] rounded-[12px] bg-[#efefef] flex flex-col items-center justify-center gap-0.5 text-[13px] press hover:bg-[#e8e8e8] active:brightness-95">
+                        className="h-[44px] rounded-[12px] bg-[#efefef] dark:bg-[#2a2a2a] flex flex-col items-center justify-center gap-0.5 text-[13px] press hover:bg-[#e8e8e8] dark:hover:bg-[#2a2a2a] active:brightness-95">
                   <span className="h-[18px] flex items-center">{icon}</span>{label}
                 </button>
               ))}
@@ -236,7 +236,7 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
                 <div className="flex items-center gap-2 pb-4 animate-fade">
                   <input autoFocus className="input !py-2.5" type="number" inputMode="numeric" min={1} max={375} placeholder="Minutes (1 - 375)"
                          value={newMin} onChange={(e) => setNewMin(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addCustom()} />
-                  <button className="btn h-[44px] px-5 bg-ink text-white" onClick={addCustom}>Add</button>
+                  <button className="btn h-[44px] px-5 bg-ink text-onink" onClick={addCustom}>Add</button>
                 </div>
               )}
               <IntervalGrid items={[...SCALPER_MINUTES, ...custom].map((t) => [t, t])} value={tf} onPick={(t) => { setTf(t); onMenuClose?.(); }} />

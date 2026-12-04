@@ -157,7 +157,7 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
   const blocked = !!pv && pv.errors.length > 0;
   const canPlace = !!accountId && !busy && Number(qty) > 0 && !blocked && (!needsLimit || Number(price) > 0) && (!needsTrigger || Number(trigger) > 0);
   const cash = pv?.required_funds && pv.entry_charges ? Number(pv.required_funds) - Number(pv.entry_charges) : null;
-  const label = "text-[16px] lg:text-[14.5px] text-[#555]";
+  const label = "text-[16px] lg:text-[14.5px] text-[#555] dark:text-[#a3a3a3]";
   const seg = sheet ? "md" : "sm";
 
   return (
@@ -181,7 +181,7 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
         <div className="flex items-center justify-between gap-2">
           <Segmented size={seg} label="Product" items={PRODUCTS[itype] as [string, string][]} value={product} onChange={setProduct} />
           <button type="button" aria-label="Order details" aria-pressed={details} onClick={() => setDetails(!details)} title="Risk, reward and charges"
-                  className={`h-12 w-12 lg:h-10 lg:w-10 shrink-0 grid place-items-center rounded-full border transition-colors ${details ? "border-ink bg-soft" : "border-line hover:border-[#cfcfcf]"}`}>
+                  className={`h-12 w-12 lg:h-10 lg:w-10 shrink-0 grid place-items-center rounded-full border transition-colors ${details ? "border-ink bg-soft" : "border-line hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]"}`}>
             <SlidersHorizontal size={19} strokeWidth={1.7} />
           </button>
         </div>
@@ -192,10 +192,10 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
             {lots && <div className="text-[12px] lg:text-[13px] text-muted">1 lot = {lotSize} qty{Number(qty) > 0 ? ` · total ${Number(qty) * lotSize}` : ""}</div>}
           </div>
           <div className="flex items-center rounded-full bg-panel2 px-1.5 py-1.5 lg:py-1">
-            <button type="button" aria-label="Decrease quantity" className="h-11 w-11 lg:h-9 lg:w-9 grid place-items-center rounded-full select-none transition-colors hover:bg-white/70 active:bg-white text-[#555]" onClick={() => step(-1)}><Minus size={22} strokeWidth={1.6} /></button>
+            <button type="button" aria-label="Decrease quantity" className="h-11 w-11 lg:h-9 lg:w-9 grid place-items-center rounded-full select-none transition-colors hover:bg-panel/70 active:bg-panel text-[#555] dark:text-[#a3a3a3]" onClick={() => step(-1)}><Minus size={22} strokeWidth={1.6} /></button>
             <input aria-label="Quantity" className="w-16 bg-transparent text-center text-[16.5px] lg:text-[16px] outline-none" type="number" min="1" step="1" inputMode="numeric"
                    value={qty} onChange={(e) => setQty(e.target.value)} />
-            <button type="button" aria-label="Increase quantity" className="h-11 w-11 lg:h-9 lg:w-9 grid place-items-center rounded-full select-none transition-colors hover:bg-white/70 active:bg-white text-[#555]" onClick={() => step(1)}><Plus size={22} strokeWidth={1.6} /></button>
+            <button type="button" aria-label="Increase quantity" className="h-11 w-11 lg:h-9 lg:w-9 grid place-items-center rounded-full select-none transition-colors hover:bg-panel/70 active:bg-panel text-[#555] dark:text-[#a3a3a3]" onClick={() => step(1)}><Plus size={22} strokeWidth={1.6} /></button>
           </div>
         </div>
         {pv?.suggested_quantity ? (
@@ -250,7 +250,7 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
         </LevelCard>
 
         <label className="flex items-center justify-between gap-3"><span className={label}>Strategy</span>
-          <select className="h-12 lg:h-10 rounded-full border border-line bg-white px-4 text-[15px] lg:text-[14.5px] min-w-[170px] lg:min-w-[150px] transition-colors hover:border-[#cfcfcf]" value={strategyId} onChange={(e) => setStrategyId(e.target.value)} aria-label="Strategy">
+          <select className="h-12 lg:h-10 rounded-full border border-line bg-panel px-4 text-[15px] lg:text-[14.5px] min-w-[170px] lg:min-w-[150px] transition-colors hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]" value={strategyId} onChange={(e) => setStrategyId(e.target.value)} aria-label="Strategy">
             {strategies.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
@@ -269,14 +269,14 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
           </div>
         )}
 
-        {pv?.warnings.filter((w) => !w.includes("will be queued")).map((w) => <div key={w} className="text-[13px] lg:text-[14px] text-[#b26a00]">{w}</div>)}
+        {pv?.warnings.filter((w) => !w.includes("will be queued")).map((w) => <div key={w} className="text-[13px] lg:text-[14px] text-[#b26a00] dark:text-[#e0a24a]">{w}</div>)}
         {pv?.errors.map((w) => <div key={w} role="alert" className="text-[13px] lg:text-[14px] text-down">{w}</div>)}
         {pvError && <div role="alert" className="text-[13px] lg:text-[14px] text-down">{pvError}</div>}
         {result && <div role="status" className={`rounded-2xl px-4 py-3 text-[14px] lg:text-[15px] animate-fade ${result.ok ? "bg-buybg/70 text-buy" : "bg-sellbg/70 text-sell"}`}>{result.text}</div>}
       </div>
 
       {pv?.market && !pv.market.is_open && (
-        <div className={`px-6 py-4 lg:px-4 lg:py-2.5 text-[15px] lg:text-[13px] ${pv.after_hours_mode === "REJECT" && validity === "DAY" ? "bg-sellbg/60 text-sell" : "bg-peach/70 text-[#7a4a00]"}`}>
+        <div className={`px-6 py-4 lg:px-4 lg:py-2.5 text-[15px] lg:text-[13px] ${pv.after_hours_mode === "REJECT" && validity === "DAY" ? "bg-sellbg/60 text-sell" : "bg-peach/70 text-[#7a4a00] dark:text-[#e0a24a]"}`}>
           <b className="font-medium">{pv.market.label}</b>{sessionHint(pv.market) ? ` · ${sessionHint(pv.market)} IST` : ""}.{" "}
           {pv.after_hours_mode === "REJECT" && validity === "DAY"
             ? "Orders can be placed only during market hours. Nothing will be bought and no money is deducted."
@@ -284,8 +284,8 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
         </div>
       )}
       {closedMsg && <MarketClosedDialog market={pv?.market} message={closedMsg} onClose={() => setClosedMsg(null)} />}
-      <div className={`border-t border-line px-6 py-4 lg:px-4 lg:py-3 lg:shrink-0 flex items-center justify-between gap-4 bg-white ${sheet ? "sticky bottom-0 pb-[calc(16px+env(safe-area-inset-bottom))]" : ""}`}>
-        <div className="text-[14px] lg:text-[13px] leading-6 lg:leading-5 text-[#555]">
+      <div className={`border-t border-line px-6 py-4 lg:px-4 lg:py-3 lg:shrink-0 flex items-center justify-between gap-4 bg-panel ${sheet ? "sticky bottom-0 pb-[calc(16px+env(safe-area-inset-bottom))]" : ""}`}>
+        <div className="text-[14px] lg:text-[13px] leading-6 lg:leading-5 text-[#555] dark:text-[#a3a3a3]">
           <div>Est. balance: <span className="text-ink">{pv ? inr(pv.balance) : "₹0"}</span></div>
           {itype === "EQ" && product !== "INTRADAY"
             ? <div>Amount: <span className="text-ink">{pv?.order_value ? inr(pv.order_value) : "₹0"}</span></div>

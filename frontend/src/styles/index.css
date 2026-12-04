@@ -2,6 +2,22 @@
 @tailwind components;
 @tailwind utilities;
 
+/* the palette (tailwind.config.js reads these). Light is the SAHI app's day theme; dark is measured from its night theme. */
+:root {
+  --c-bg: 255 255 255; --c-panel: 255 255 255; --c-pop: 255 255 255; --c-soft: 246 246 246; --c-panel2: 236 236 236; --c-line: 228 228 228;
+  --c-ink: 17 17 17; --c-muted: 110 110 110; --c-faint: 155 155 155; --c-accent: 17 17 17; --c-onink: 255 255 255; --c-inkhi: 0 0 0;
+  --c-up: 26 154 107; --c-down: 211 58 58; --c-buy: 19 107 67; --c-sell: 196 56 47; --c-buybg: 216 243 230; --c-sellbg: 253 227 225;
+  --c-peach: 253 228 200; --c-brand: 194 23 122;
+  color-scheme: light;
+}
+html.dark {
+  --c-bg: 23 23 23; --c-panel: 23 23 23; --c-pop: 38 38 38; --c-soft: 33 33 33; --c-panel2: 56 56 56; --c-line: 46 46 46;
+  --c-ink: 239 239 239; --c-muted: 138 138 138; --c-faint: 104 104 104; --c-accent: 239 239 239; --c-onink: 17 17 17; --c-inkhi: 255 255 255;
+  --c-up: 63 176 126; --c-down: 232 115 107; --c-buy: 27 128 82; --c-sell: 205 66 57; --c-buybg: 22 53 41; --c-sellbg: 58 31 31;
+  --c-peach: 58 45 28; --c-brand: 214 46 143;
+  color-scheme: dark;
+}
+
 html, body, #root { height: 100%; }
 html { -webkit-text-size-adjust: 100%; }
 body {
@@ -16,7 +32,7 @@ input[type="number"] { -moz-appearance: textfield; }
 
 @layer base {
   /* keyboard focus: one clear ring on every control (mouse and touch clicks never show it) */
-  :focus-visible { outline: 2px solid #111111; outline-offset: 2px; }
+  :focus-visible { outline: 2px solid rgb(var(--c-ink)); outline-offset: 2px; }
 }
 
 /* less motion when the system asks for it */
@@ -35,7 +51,7 @@ input[type="number"] { -moz-appearance: textfield; }
 @layer components {
   /* surfaces */
   .panel { @apply bg-panel border border-line rounded-card; }
-  .card { @apply bg-white border border-line rounded-card; }
+  .card { @apply bg-panel border border-line rounded-card; }
   .divider { @apply border-t border-line; }
   .section { @apply px-4 lg:px-0 py-6; }
   .page-title { @apply font-serif font-medium text-[27px] lg:text-[32px] leading-[1.15] tracking-[-0.01em] text-ink; }
@@ -43,19 +59,19 @@ input[type="number"] { -moz-appearance: textfield; }
 
   /* buttons */
   .btn { @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium select-none transition-[background-color,border-color,color,transform,opacity] duration-150 active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100; }
-  .btn-primary { @apply btn bg-ink text-white hover:bg-black; }
-  .btn-pill { @apply btn bg-ink text-white text-[15.5px] px-10 py-3.5 lg:text-[17px] lg:px-12 lg:py-4 hover:bg-black; }
+  .btn-primary { @apply btn bg-ink text-onink hover:bg-inkhi; }
+  .btn-pill { @apply btn bg-ink text-onink text-[15.5px] px-10 py-3.5 lg:text-[17px] lg:px-12 lg:py-4 hover:bg-inkhi; }
   .btn-ghost { @apply btn border border-line text-ink hover:bg-soft; }
-  .btn-outline { @apply btn border border-ink text-ink bg-white hover:bg-soft; }
-  .icon-btn { @apply h-10 w-10 lg:h-12 lg:w-12 shrink-0 grid place-items-center rounded-full border border-line bg-white text-ink select-none transition-[background-color,transform] duration-150 hover:bg-soft active:scale-95; }
-  .icon-btn-grey { @apply h-9 w-9 lg:h-10 lg:w-10 shrink-0 grid place-items-center rounded-full bg-panel2 text-ink select-none transition-[background-color,transform] duration-150 hover:bg-[#e2e2e2] active:scale-95; }
+  .btn-outline { @apply btn border border-ink text-ink bg-panel hover:bg-soft; }
+  .icon-btn { @apply h-10 w-10 lg:h-12 lg:w-12 shrink-0 grid place-items-center rounded-full border border-line bg-panel text-ink select-none transition-[background-color,transform] duration-150 hover:bg-soft active:scale-95; }
+  .icon-btn-grey { @apply h-9 w-9 lg:h-10 lg:w-10 shrink-0 grid place-items-center rounded-full bg-panel2 text-ink select-none transition-[background-color,transform] duration-150 hover:bg-[#e2e2e2] dark:hover:bg-[#444444] active:scale-95; }
 
   /* inputs */
-  .input { @apply w-full rounded-2xl bg-white border border-line px-4 py-3 text-[14.5px] lg:text-[15px] outline-none transition-colors focus:border-ink placeholder:text-faint; }
+  .input { @apply w-full rounded-2xl bg-panel border border-line px-4 py-3 text-[14.5px] lg:text-[15px] outline-none transition-colors focus:border-ink placeholder:text-faint; }
 
   /* chips (Nifty 50 ✓ / Price ✓ / My Lists ✓) */
-  .chip { @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-[5px] text-[14px] lg:px-4 lg:py-[7px] lg:text-[15px] text-muted whitespace-nowrap select-none transition-colors hover:border-[#cfcfcf] hover:text-ink active:scale-[0.97]; }
-  .chip-on { @apply inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-white px-3.5 py-[4.5px] text-[14px] lg:px-4 lg:py-[6.5px] lg:text-[15px] text-ink whitespace-nowrap select-none active:scale-[0.97]; }
+  .chip { @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-3.5 py-[5px] text-[14px] lg:px-4 lg:py-[7px] lg:text-[15px] text-muted whitespace-nowrap select-none transition-colors hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a] hover:text-ink active:scale-[0.97]; }
+  .chip-on { @apply inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-panel px-3.5 py-[4.5px] text-[14px] lg:px-4 lg:py-[6.5px] lg:text-[15px] text-ink whitespace-nowrap select-none active:scale-[0.97]; }
 
   /* segmented controls */
   .seg { @apply relative inline-flex rounded-full bg-panel2 p-[3px]; }
@@ -80,5 +96,5 @@ input[type="number"] { -moz-appearance: textfield; }
   .th { @apply text-left text-xs font-medium text-muted px-3 py-2; }
   .td { @apply px-3 py-2.5 text-sm; }
 
-  .skeleton { @apply rounded-lg bg-[linear-gradient(90deg,#f1f1f1_25%,#e7e7e7_37%,#f1f1f1_63%)] bg-[length:400%_100%] animate-shimmer; }
+  .skeleton { @apply rounded-lg bg-[linear-gradient(90deg,#f1f1f1_25%,#e7e7e7_37%,#f1f1f1_63%)] bg-[length:400%_100%] animate-shimmer dark:bg-[linear-gradient(90deg,#222_25%,#2c2c2c_37%,#222_63%)]; }
 }

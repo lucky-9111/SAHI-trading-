@@ -44,12 +44,12 @@ function MobileHeader() {
   // gaps 12 / 12 / 8, 16 px left and 12 px right, 15 px from the top
   return (
     <div className="lg:hidden flex items-center pl-4 pr-3 pt-[15px] pb-[10px]">
-      <Link to="/" aria-label="Home" className="press shrink-0"><div className="h-[39px] w-[40px] rounded-[12px] border border-[#e3e3e3] grid place-items-center"><BrandMark /></div></Link>
-      <button onClick={() => openSearch()} className="ml-3 flex-1 min-w-0 h-[39px] rounded-full border border-[#e3e3e3] flex items-center gap-[7.5px] pl-[13px] pr-3 text-[14.25px] text-[#4f4f4f] press">
+      <Link to="/" aria-label="Home" className="press shrink-0"><div className="h-[39px] w-[40px] rounded-[12px] border border-[#e3e3e3] dark:border-[#f0f0f0] dark:bg-[#f0f0f0] grid place-items-center"><BrandMark /></div></Link>
+      <button onClick={() => openSearch()} className="ml-3 flex-1 min-w-0 h-[39px] rounded-full border border-[#e3e3e3] dark:border-[#2e2e2e] flex items-center gap-[7.5px] pl-[13px] pr-3 text-[14.25px] text-[#4f4f4f] dark:text-[#bdbdbd] press">
         <Search size={15.5} strokeWidth={2} className="text-ink shrink-0" /><span className="truncate">Search SAHI</span>
       </button>
-      <Link to="/funds" aria-label="Funds" className="ml-3 h-[39px] w-[40px] shrink-0 grid place-items-center rounded-full border border-[#e3e3e3] press"><IndianRupee size={18} strokeWidth={1.5} /></Link>
-      <Link to="/profile" aria-label="Profile" className="ml-2 h-[39px] w-[40px] shrink-0 grid place-items-center rounded-full border border-[#e3e3e3] press"><User size={17} strokeWidth={1.5} /></Link>
+      <Link to="/funds" aria-label="Funds" className="ml-3 h-[39px] w-[40px] shrink-0 grid place-items-center rounded-full border border-[#e3e3e3] dark:border-[#2e2e2e] press"><IndianRupee size={18} strokeWidth={1.5} /></Link>
+      <Link to="/profile" aria-label="Profile" className="ml-2 h-[39px] w-[40px] shrink-0 grid place-items-center rounded-full border border-[#e3e3e3] dark:border-[#2e2e2e] press"><User size={17} strokeWidth={1.5} /></Link>
     </div>
   );
 }
@@ -66,7 +66,7 @@ function BrandMark() {
 /* ---------------------------------------------------------------- portfolio strip (live KPIs) */
 function PortfolioStrip({ dash, kpi }: { dash: Dashboard; kpi: LiveKpis }) {
   return (
-    <Link to="/positions" className="mx-4 lg:mx-0 mt-5 card flex items-center gap-4 px-5 py-4 press hover:border-[#cfcfcf]">
+    <Link to="/positions" className="mx-4 lg:mx-0 mt-5 card flex items-center gap-4 px-5 py-4 press hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]">
       <div className="flex-1 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
         <div><div className="text-[12px] lg:text-[13px] text-muted">Virtual capital</div><div className="text-[16px] lg:text-[17px] font-medium"><Flash value={kpi.totalCapital}>{inr(kpi.totalCapital)}</Flash></div></div>
         <div><div className="text-[12px] lg:text-[13px] text-muted">Total P&amp;L{kpi.allLive && dash.open_positions.length ? <span className="ml-1 text-up">●</span> : null}</div>
@@ -127,7 +127,7 @@ function RecentlyViewed() {
           {recent.map((r) => {
             const q = by[r.symbol];
             return (
-              <Link key={r.symbol} to={`/trade?symbol=${r.symbol}&exchange=${r.exchange}`} className="card shrink-0 w-[46vw] max-w-[260px] px-5 py-4 press hover:border-[#cfcfcf]">
+              <Link key={r.symbol} to={`/trade?symbol=${r.symbol}&exchange=${r.exchange}`} className="card shrink-0 w-[46vw] max-w-[260px] px-5 py-4 press hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]">
                 <div className="text-[16px] lg:text-[17px] truncate">{displayName(r.symbol)}</div>
                 <div className="mt-3 flex items-baseline gap-2"><span className="text-[17px] lg:text-[20px] font-medium"><Flash value={q?.ltp}>{q ? price(q.ltp) : "—"}</Flash></span><span className="text-[13px] lg:text-[14px] text-muted">{r.exchange}</span></div>
                 <div className={`mt-1 text-[14px] lg:text-[15px] ${q?.change ? pnlClass(q.change) : "text-muted"}`}>{q?.change ? `${Number(q.change) > 0 ? "+" : ""}${price(q.change)} (${Math.abs(Number(q.pct)).toFixed(2)}%)` : " "}</div>
@@ -353,11 +353,11 @@ export default function HomePage() {
   return (
     <div className="lg:max-w-[860px]">
       <MobileHeader />
-      <div className="sticky top-0 lg:top-[76px] z-20 bg-white">
+      <div className="sticky top-0 lg:top-[76px] z-20 bg-panel">
         <Tabs value={tab} onChange={setTab}
               items={[{ value: "fno", label: "F&O" }, { value: "stocks", label: "Stocks" }, { value: "commodities", label: "Commodities" },
                       { value: "ipo", label: "IPO" }, { value: "research", label: "Research" }, { value: "etfs", label: "ETFs" }]}
-              right={<Link to="/settings" aria-label="Settings" className="shrink-0 self-center ml-1 h-[38px] w-[46px] grid place-items-center rounded-l-full bg-panel2 lg:hidden press shadow-[-12px_0_12px_#fff]"><Settings size={24} strokeWidth={1.6} /></Link>} />
+              right={<Link to="/settings" aria-label="Settings" className="shrink-0 self-center ml-1 h-[38px] w-[46px] grid place-items-center rounded-l-full bg-panel2 lg:hidden press shadow-[-12px_0_12px_#fff] dark:shadow-[-12px_0_12px_#171717]"><Settings size={24} strokeWidth={1.6} /></Link>} />
       </div>
       <div key={tab} className="animate-fade">
         {tab === "stocks" && <StocksTab dash={dash} kpi={kpi} />}

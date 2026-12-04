@@ -35,7 +35,7 @@ export function Page({ title, badge, right, sub, children }: { title: ReactNode;
 
 export function Panel({ title, right, children, className = "", pad = true }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string; pad?: boolean }) {
   return (
-    <section className={`card bg-white ${className}`}>
+    <section className={`card bg-panel ${className}`}>
       {(title || right) && <div className="flex flex-wrap items-center gap-3 px-5 pt-4 pb-2"><div className="text-[16px] font-semibold flex items-center gap-2">{title}</div><div className="flex-1" />{right}</div>}
       <div className={pad ? "px-5 pb-4 pt-1" : ""}>{children}</div>
     </section>
@@ -52,8 +52,8 @@ export function Stat({ label, value, tone = "" }: { label: string; value: ReactN
 }
 
 const TONE: Record<string, string> = {
-  ok: "bg-buybg text-buy", success: "bg-buybg text-buy", warn: "bg-[#fff1d6] text-[#8a5a00]", warning: "bg-[#fff1d6] text-[#8a5a00]",
-  fail: "bg-sellbg text-sell", error: "bg-sellbg text-sell", info: "bg-[#e6f0ff] text-[#1f4fa8]", muted: "bg-soft text-muted", dark: "bg-ink text-white",
+  ok: "bg-buybg text-buy", success: "bg-buybg text-buy", warn: "bg-[#fff1d6] dark:bg-[#3a2e1a] text-[#8a5a00] dark:text-[#e0a24a]", warning: "bg-[#fff1d6] dark:bg-[#3a2e1a] text-[#8a5a00] dark:text-[#e0a24a]",
+  fail: "bg-sellbg text-sell", error: "bg-sellbg text-sell", info: "bg-[#e6f0ff] dark:bg-[#1b2a44] text-[#1f4fa8] dark:text-[#7ea6f2]", muted: "bg-soft text-muted", dark: "bg-ink text-onink",
 };
 export function Badge({ tone = "muted", children }: { tone?: string; children: ReactNode }) {
   return <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11.5px] font-semibold uppercase tracking-wide whitespace-nowrap ${TONE[tone] ?? TONE.muted}`}>{children}</span>;
@@ -73,7 +73,7 @@ export function Table({ head, children, empty }: { head: ReactNode[]; children: 
 }
 
 export function Btn({ children, onClick, tone = "ghost", disabled, title }: { children: ReactNode; onClick?: () => void; tone?: "ghost" | "danger" | "primary"; disabled?: boolean; title?: string }) {
-  const cls = tone === "primary" ? "bg-ink text-white hover:bg-black border-ink" : tone === "danger" ? "border-sell/40 text-sell hover:bg-sellbg/50" : "border-line hover:bg-soft";
+  const cls = tone === "primary" ? "bg-ink text-onink hover:bg-inkhi border-ink" : tone === "danger" ? "border-sell/40 text-sell hover:bg-sellbg/50" : "border-line hover:bg-soft";
   return <button title={title} disabled={disabled} onClick={onClick} className={`rounded-full border px-3.5 py-1.5 text-[13px] whitespace-nowrap transition-colors disabled:opacity-40 ${cls}`}>{children}</button>;
 }
 

@@ -122,7 +122,7 @@ export function AdminUsers() {
               <tr key={u.id}>
                 <td><div className="font-medium">{u.name}</div><div className="text-muted text-[12.5px]">{u.email}</div></td>
                 <td>{u.can_manage && data.assignable_roles.length > 1 ? (
-                  <select className="rounded-lg border border-line px-2 py-1 bg-white" value={u.role}
+                  <select className="rounded-lg border border-line px-2 py-1 bg-panel" value={u.role}
                           onChange={(e) => confirmRun(`Make ${u.name} a ${e.target.value}?`, () => api(`/api/admin/users/${u.id}`, { method: "PATCH", json: { role: e.target.value } }).then(() => `${u.name} is now a ${e.target.value}`))}>
                     {Array.from(new Set([u.role, ...data.assignable_roles])).map((r) => <option key={r}>{r}</option>)}
                   </select>) : <span>{u.role}{u.is_owner ? " · owner" : ""}</span>}</td>
@@ -174,7 +174,7 @@ export function AdminAudit() {
           {data?.items.map((r) => (
             <tr key={r.id}>
               <td className="text-muted">{r.id}</td><td className="whitespace-nowrap">{when(r.ts)}</td>
-              <td><span className={`rounded-md px-2 py-0.5 text-[12px] font-medium ${r.action.startsWith("dev.") ? "bg-[#fff1d6] text-[#8a5a00]" : "bg-soft"}`}>{r.action}</span></td>
+              <td><span className={`rounded-md px-2 py-0.5 text-[12px] font-medium ${r.action.startsWith("dev.") ? "bg-[#fff1d6] dark:bg-[#3a2e1a] text-[#8a5a00] dark:text-[#e0a24a]" : "bg-soft"}`}>{r.action}</span></td>
               <td>{r.actor}</td><td className="text-muted">{r.target || "—"}</td>
               <td className="text-[12.5px] text-muted font-mono break-all max-w-[420px]">{r.detail ? JSON.stringify(r.detail) : ""}</td>
             </tr>))}

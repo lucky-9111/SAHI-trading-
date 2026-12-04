@@ -72,9 +72,9 @@ function ActionSheet({ p, ltp, accountId, onClose, onDone }: { p: PositionRow; l
         <div className="flex items-center justify-between">
           <span className="text-[16px] lg:text-[17px] text-muted">Exit quantity</span>
           <div className="flex items-center rounded-full bg-panel2 px-2 py-1.5">
-            <button aria-label="Less" className="h-11 w-11 grid place-items-center rounded-full transition-colors hover:bg-white/70 active:bg-white" onClick={() => setQty(String(Math.max(step, Number(qty) - step)))}><Minus size={20} /></button>
+            <button aria-label="Less" className="h-11 w-11 grid place-items-center rounded-full transition-colors hover:bg-panel/70 active:bg-panel" onClick={() => setQty(String(Math.max(step, Number(qty) - step)))}><Minus size={20} /></button>
             <input aria-label="Exit quantity" className="w-20 bg-transparent text-center text-[16px] lg:text-[18px] font-medium outline-none" type="number" value={qty} onChange={(e) => setQty(e.target.value)} />
-            <button aria-label="More" className="h-11 w-11 grid place-items-center rounded-full transition-colors hover:bg-white/70 active:bg-white" onClick={() => setQty(String(Math.min(p.quantity, Number(qty) + step)))}><Plus size={20} /></button>
+            <button aria-label="More" className="h-11 w-11 grid place-items-center rounded-full transition-colors hover:bg-panel/70 active:bg-panel" onClick={() => setQty(String(Math.min(p.quantity, Number(qty) + step)))}><Plus size={20} /></button>
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">

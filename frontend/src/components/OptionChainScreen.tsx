@@ -54,8 +54,8 @@ function BasketSwitch({ on, onChange }: { on: boolean; onChange: (v: boolean) =>
   return (
     <button role="switch" aria-checked={on} aria-label="Basket" onClick={() => onChange(!on)}
             className={`relative h-[24px] w-[39px] rounded-full border-[1.5px] transition-colors ${on ? "bg-[#65043a] border-[#65043a]" : "bg-transparent border-ink"}`}>
-      <span className={`absolute top-[0.5px] h-[20px] w-[20px] rounded-full grid place-items-center transition-all duration-200 ${on ? "left-[15.5px] bg-white" : "left-[0.5px] bg-[#333]"}`}>
-        <ShoppingBasket size={11} strokeWidth={2.4} color={on ? "#65043a" : "#fff"} />
+      <span className={`absolute top-[0.5px] h-[20px] w-[20px] rounded-full grid place-items-center transition-all duration-200 ${on ? "left-[15.5px] bg-white" : "left-[0.5px] bg-[#333] dark:bg-[#bdbdbd]"}`}>
+        <ShoppingBasket size={11} strokeWidth={2.4} color={on ? "#65043a" : "currentColor"} className="text-onink" />
       </span>
     </button>
   );
@@ -191,7 +191,7 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
         <div className="text-[14.5px] lg:text-[17px] leading-[1.15]">{ltpText(lv?.ltp ?? null)}</div>
         {prefs.showPct && <div className={`text-[12px] lg:text-[14px] leading-tight ${pctCls(lv?.pct)}`}>{lv ? pctText(lv.pct) : ""}</div>}
         {/* OI bar under the LTP, from the strike column outwards */}
-        {bar > 0 && <span className={`absolute bottom-[3px] h-[2px] ${kind === "CE" ? "bg-[#f2d6d2]" : "bg-[#b3cdc2]"} ${side === "left" ? "right-0" : "left-0"}`}
+        {bar > 0 && <span className={`absolute bottom-[3px] h-[2px] ${kind === "CE" ? "bg-[#f2d6d2] dark:bg-[#3a1f1f]" : "bg-[#b3cdc2] dark:bg-[#2a5a46]"} ${side === "left" ? "right-0" : "left-0"}`}
                           style={{ width: `${bar}%` }} />}
       </div>
     );
@@ -204,16 +204,16 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
     const cells = cols === "both" && side === "left" ? [oi, ltp] : [ltp, oi];
     return (
       <button disabled={!l} onClick={() => l && pick(l, strike, kind)}
-              className={`relative ${cols === "both" ? "col-span-2" : "col-span-2"} grid grid-cols-2 h-full text-center transition-colors active:bg-soft disabled:active:bg-transparent ${bk ? (bk.side === "BUY" ? "bg-[#d8ffec]" : "bg-[#fde5e5]") : "enabled:hover:bg-soft"}`}>
+              className={`relative ${cols === "both" ? "col-span-2" : "col-span-2"} grid grid-cols-2 h-full text-center transition-colors active:bg-soft disabled:active:bg-transparent ${bk ? (bk.side === "BUY" ? "bg-[#d8ffec] dark:bg-[#16352a]" : "bg-[#fde5e5] dark:bg-[#3a1f1f]") : "enabled:hover:bg-soft"}`}>
         {cells}
       </button>
     );
   };
 
   const tagsOf = (strike: string) => [
-    ...(strike === maxPain ? [{ label: "Max Pain", cls: "bg-[#fcdcae] text-[#7a5212]" }] : []),
-    ...(strike === resistance ? [{ label: "OI resistance", cls: "bg-[#ffe9e5] text-[#c23b3b]" }] : []),
-    ...(strike === support ? [{ label: "OI support", cls: "bg-[#ddf3e7] text-[#16865c]" }] : []),
+    ...(strike === maxPain ? [{ label: "Max Pain", cls: "bg-[#fcdcae] dark:bg-[#3a2e1a] text-[#7a5212] dark:text-[#e0a24a]" }] : []),
+    ...(strike === resistance ? [{ label: "OI resistance", cls: "bg-[#ffe9e5] dark:bg-[#3a1f1f] text-[#c23b3b] dark:text-[#e8736b]" }] : []),
+    ...(strike === support ? [{ label: "OI support", cls: "bg-[#ddf3e7] dark:bg-[#16352a] text-[#16865c] dark:text-[#3fb07e]" }] : []),
   ];
   const oiTags = (tags: { label: string; cls: string }[]) => tags.length > 0 && (
     <span className="absolute left-1/2 -translate-x-1/2 bottom-[4px] z-[2] flex items-center gap-[3px] pointer-events-none">
@@ -224,23 +224,23 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
   const both = mode === "both";
   const grid = both ? "grid-cols-[1fr_1fr_88px_1fr_1fr] lg:grid-cols-[1fr_1fr_120px_1fr_1fr]" : "grid-cols-[88px_1fr_1fr] lg:grid-cols-[120px_1fr_1fr]";
   const spotPill = spotNow != null && (
-    <span className="inline-flex items-center gap-1.5 h-[26px] px-[10px] rounded-full bg-[#101010] text-white text-[12.5px] lg:text-[14px] shadow-float whitespace-nowrap">
+    <span className="inline-flex items-center gap-1.5 h-[26px] px-[10px] rounded-full bg-[#101010] dark:bg-[#efefef] text-onink text-[12.5px] lg:text-[14px] shadow-float whitespace-nowrap">
       {spotNow.toFixed(2)}
       {change != null && pct != null && <span className={change < 0 ? "text-[#ff7b7b]" : "text-[#55efb0]"}>{change > 0 ? "+" : ""}{change.toFixed(2)} ({Math.abs(pct).toFixed(2)}%)</span>}
     </span>
   );
 
   return (
-    <div className="h-[100dvh] lg:h-[calc(100dvh-120px)] flex flex-col bg-[#e8e8e8] lg:bg-transparent">
+    <div className="h-[100dvh] lg:h-[calc(100dvh-120px)] flex flex-col bg-[#e8e8e8] dark:bg-[#0b0b0b] lg:bg-transparent dark:lg:bg-transparent">
       {/* header */}
-      <div className="shrink-0 bg-[#e8e8e8] lg:bg-transparent flex items-center gap-1 px-3 lg:px-0 h-[66px] lg:h-[64px]">
-        <button aria-label="Back" className="h-10 w-10 grid place-items-center rounded-full active:bg-black/5 lg:hidden" onClick={() => (history.length > 1 ? nav(-1) : onChart())}>
+      <div className="shrink-0 bg-[#e8e8e8] dark:bg-[#0b0b0b] lg:bg-transparent dark:lg:bg-transparent flex items-center gap-1 px-3 lg:px-0 h-[66px] lg:h-[64px]">
+        <button aria-label="Back" className="h-10 w-10 grid place-items-center rounded-full active:bg-black/5 dark:active:bg-white/10 lg:hidden" onClick={() => (history.length > 1 ? nav(-1) : onChart())}>
           <ChevronLeft size={28} strokeWidth={1.8} />
         </button>
         <div className="flex-1 min-w-0 overflow-hidden">
           <div className="flex items-center gap-2">
             <button onClick={onSearch} className="text-[16px] lg:text-[22px] underline underline-offset-2 lg:underline-offset-4 decoration-1 truncate">{title}</button>
-            <button aria-label="Chart" onClick={onChart} className="h-7 w-7 grid place-items-center -my-1 rounded-full transition-colors hover:bg-black/5"><ChartMark /></button>
+            <button aria-label="Chart" onClick={onChart} className="h-7 w-7 grid place-items-center -my-1 rounded-full transition-colors hover:bg-inkhi/5"><ChartMark /></button>
           </div>
           <div className="flex items-baseline gap-1.5 whitespace-nowrap">
             <span className="text-[15.5px] lg:text-[19px] font-medium">{spotNow != null ? spotNow.toFixed(2) : "—"}</span>
@@ -256,39 +256,39 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
 
       {/* Options analytics · Options Scalper */}
       <div className="shrink-0 flex items-center justify-between gap-2 px-3 lg:px-0 pt-[10px] lg:pt-1 pb-2">
-        <button onClick={() => setAnalytics(true)} className="shrink-0 whitespace-nowrap h-[33px] px-4 rounded-full bg-white flex items-center gap-2.5 text-[12.5px] lg:text-[16px] press lg:border lg:border-line lg:hover:border-[#cfcfcf]">
+        <button onClick={() => setAnalytics(true)} className="shrink-0 whitespace-nowrap h-[33px] px-4 rounded-full bg-panel flex items-center gap-2.5 text-[12.5px] lg:text-[16px] press lg:border lg:border-line lg:hover:border-[#cfcfcf] dark:lg:hover:border-[#4a4a4a]">
           {session?.is_open && <span className="h-[9px] w-[9px] rounded-full bg-[#d93636]" />} Options analytics
         </button>
-        <button onClick={onScalper} className="shrink-0 whitespace-nowrap h-[33px] px-3.5 rounded-full bg-white flex items-center gap-2 text-[12.5px] lg:text-[16px] press lg:border lg:border-line lg:hover:border-[#cfcfcf]">
+        <button onClick={onScalper} className="shrink-0 whitespace-nowrap h-[33px] px-3.5 rounded-full bg-panel flex items-center gap-2 text-[12.5px] lg:text-[16px] press lg:border lg:border-line lg:hover:border-[#cfcfcf] dark:lg:hover:border-[#4a4a4a]">
           <span className="h-[20px] w-[20px] rounded-[5px] grid place-items-center bg-[#7a1149]"><Zap size={12} strokeWidth={2.4} color="#fff" /></span> Options Scalper
         </button>
       </div>
 
       {/* the chain */}
-      <div className="flex-1 min-h-0 flex flex-col mx-1 lg:mx-0 bg-white rounded-t-[20px] lg:rounded-[20px] lg:border lg:border-line overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col mx-1 lg:mx-0 bg-panel rounded-t-[20px] lg:rounded-[20px] lg:border lg:border-line overflow-hidden">
         <div className="shrink-0 relative flex items-center justify-between gap-2 px-4 h-[42.5px] lg:h-[54px]">
           {both ? (
             <>
-              <button onClick={() => setMode("call")} className="h-[27px] pl-1.5 pr-3 rounded-full border border-line flex items-center gap-1 text-[11.5px] lg:text-[14px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
+              <button onClick={() => setMode("call")} className="h-[27px] pl-1.5 pr-3 rounded-full border border-line flex items-center gap-1 text-[11.5px] lg:text-[14px] whitespace-nowrap transition-colors hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]">
                 <ChevronLeft size={16} strokeWidth={2} /> CALL
               </button>
               <div className="flex items-center gap-2.5">
-                <button onClick={() => setMenu(!menu)} className="h-[27px] pl-3.5 pr-2.5 rounded-full border border-line flex items-center gap-1.5 text-[12.5px] lg:text-[14.5px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
+                <button onClick={() => setMenu(!menu)} className="h-[27px] pl-3.5 pr-2.5 rounded-full border border-line flex items-center gap-1.5 text-[12.5px] lg:text-[14.5px] whitespace-nowrap transition-colors hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]">
                   {expiry ? expiryText(expiry) : "—"} <ChevronDown size={16} strokeWidth={1.8} />
                 </button>
-                <button aria-label="Option chain settings" onClick={() => setSettings(true)} className="h-[25px] w-[25px] rounded-full border border-line grid place-items-center transition-colors hover:border-[#cfcfcf]"><Settings size={15} strokeWidth={1.8} /></button>
+                <button aria-label="Option chain settings" onClick={() => setSettings(true)} className="h-[25px] w-[25px] rounded-full border border-line grid place-items-center transition-colors hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]"><Settings size={15} strokeWidth={1.8} /></button>
               </div>
-              <button onClick={() => setMode("put")} className="h-[27px] pl-3 pr-1.5 rounded-full border border-line flex items-center gap-1 text-[11.5px] lg:text-[14px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
+              <button onClick={() => setMode("put")} className="h-[27px] pl-3 pr-1.5 rounded-full border border-line flex items-center gap-1 text-[11.5px] lg:text-[14px] whitespace-nowrap transition-colors hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]">
                 PUT <ChevronRight size={16} strokeWidth={2} />
               </button>
             </>
           ) : (
             <>
               <div className="flex items-center gap-2.5">
-                <button onClick={() => setMenu(!menu)} className="h-[27px] pl-3.5 pr-2.5 rounded-full border border-line flex items-center gap-1.5 text-[12.5px] lg:text-[14.5px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
+                <button onClick={() => setMenu(!menu)} className="h-[27px] pl-3.5 pr-2.5 rounded-full border border-line flex items-center gap-1.5 text-[12.5px] lg:text-[14.5px] whitespace-nowrap transition-colors hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]">
                   {expiry ? expiryText(expiry) : "—"} <ChevronDown size={16} strokeWidth={1.8} />
                 </button>
-                <button aria-label="Option chain settings" onClick={() => setSettings(true)} className="h-[25px] w-[25px] rounded-full border border-line grid place-items-center transition-colors hover:border-[#cfcfcf]"><Settings size={15} strokeWidth={1.8} /></button>
+                <button aria-label="Option chain settings" onClick={() => setSettings(true)} className="h-[25px] w-[25px] rounded-full border border-line grid place-items-center transition-colors hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]"><Settings size={15} strokeWidth={1.8} /></button>
               </div>
               <button onClick={() => setMode("both")} className="flex-1 min-w-0 flex items-center justify-center gap-2 text-[11.5px] lg:text-[14px] whitespace-nowrap">
                 SHOWING {mode === "call" ? "CALL" : "PUT"} OPTIONS <X size={18} strokeWidth={1.8} />
@@ -298,10 +298,10 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
           {menu && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setMenu(false)} />
-              <div className={`absolute top-[38px] lg:top-[46px] z-50 w-[192px] rounded-[18px] bg-white shadow-float p-1.5 animate-fade ${both ? "left-1/2 -translate-x-[38%]" : "left-4"}`}>
+              <div className={`absolute top-[38px] lg:top-[46px] z-50 w-[192px] rounded-[18px] bg-pop shadow-float p-1.5 animate-fade ${both ? "left-1/2 -translate-x-[38%]" : "left-4"}`}>
                 {expiries.map((e) => (
                   <button key={e} onClick={() => { setExpiry(e); setMenu(false); }}
-                          className={`w-full h-[37px] px-3 rounded-[12px] flex items-center justify-between text-[16px] ${e === expiry ? "bg-[#ececec]" : "hover:bg-soft active:bg-soft"}`}>
+                          className={`w-full h-[37px] px-3 rounded-[12px] flex items-center justify-between text-[16px] ${e === expiry ? "bg-[#ececec] dark:bg-[#2a2a2a]" : "hover:bg-soft active:bg-soft"}`}>
                     {expiryText(e)}{e === expiry && <Check size={18} strokeWidth={1.8} />}
                   </button>
                 ))}
@@ -311,9 +311,9 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
         </div>
 
         {/* column heads */}
-        <div className={`shrink-0 grid ${grid} h-[39px] border-y border-line text-[11.5px] lg:text-[15px] text-black bg-white`}>
+        <div className={`shrink-0 grid ${grid} h-[39px] border-y border-line text-[11.5px] lg:text-[15px] text-black dark:text-ink bg-panel`}>
           {both && <><span className="grid place-items-center">OI (K)</span><span className="grid place-items-center">LTP</span></>}
-          <button onClick={() => setMode(both ? "call" : "both")} className={`bg-[#fafafa] flex items-center justify-center gap-1.5 border-r border-[#e0dfe1] ${both ? "border-l" : ""}`}>
+          <button onClick={() => setMode(both ? "call" : "both")} className={`bg-[#fafafa] dark:bg-[#222222] flex items-center justify-center gap-1.5 border-r border-[#e0dfe1] dark:border-[#2e2e2e] ${both ? "border-l" : ""}`}>
             Strike <FlipVertical2 size={15} strokeWidth={1.8} />
           </button>
           <span className="grid place-items-center">LTP</span><span className="grid place-items-center">OI (K)</span>
@@ -331,7 +331,7 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
               {(() => {
                 const tags = tagsOf(r.strike);
                 return (
-                  <div className={`relative bg-[#fafafa] border-r border-[#e0dfe1] ${both ? "border-l" : ""} grid place-items-center text-[14px] lg:text-[17px] font-medium`}>
+                  <div className={`relative bg-[#fafafa] dark:bg-[#222222] border-r border-[#e0dfe1] dark:border-[#2e2e2e] ${both ? "border-l" : ""} grid place-items-center text-[14px] lg:text-[17px] font-medium`}>
                     <span className={tags.length ? "-translate-y-[7px]" : ""}>{strikeCell(r.strike)}</span>
                     {oiTags(tags)}
                   </div>
@@ -349,9 +349,9 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
 
       {/* basket: hint while empty, then the SAHI-style panel */}
       {basketOn && basket.length === 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 rounded-t-[20px] bg-white pt-[8px] pb-[calc(11px+env(safe-area-inset-bottom))] text-center shadow-[0_-4px_18px_rgba(0,0,0,0.07)] lg:static lg:mt-3 lg:rounded-[20px] lg:border lg:border-line lg:shadow-none">
-          <div className="text-[13.5px] leading-[21px] text-[#555555]">Tap any option contract to add to basket</div>
-          <div className="mt-[4px] text-[14px] leading-[21px] text-ink">Tap to toggle:&nbsp; <span className="text-[#138258]">Buy</span> → <span className="text-[#a3383e]">Sell</span> → Unselect</div>
+        <div className="fixed inset-x-0 bottom-0 z-30 rounded-t-[20px] bg-panel pt-[8px] pb-[calc(11px+env(safe-area-inset-bottom))] text-center shadow-[0_-4px_18px_rgba(0,0,0,0.07)] lg:static lg:mt-3 lg:rounded-[20px] lg:border lg:border-line lg:shadow-none">
+          <div className="text-[13.5px] leading-[21px] text-[#555555] dark:text-[#a3a3a3]">Tap any option contract to add to basket</div>
+          <div className="mt-[4px] text-[14px] leading-[21px] text-ink">Tap to toggle:&nbsp; <span className="text-[#138258] dark:text-[#3fb07e]">Buy</span> → <span className="text-[#a3383e] dark:text-[#e8736b]">Sell</span> → Unselect</div>
         </div>
       )}
       {basketOn && (

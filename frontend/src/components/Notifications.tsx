@@ -51,7 +51,7 @@ async function markAllRead() {
 }
 
 const ICON = { success: CheckCircle2, error: CircleAlert, warning: TriangleAlert, info: Info };
-const TONE = { success: "text-up", error: "text-down", warning: "text-[#b26a00]", info: "text-ink" };
+const TONE = { success: "text-up", error: "text-down", warning: "text-[#b26a00] dark:text-[#e0a24a]", info: "text-ink" };
 
 /** Mount once (AppLayout): receives pushes, polls for anything missed, renders the toasts. */
 export function NotificationCenter() {
@@ -68,7 +68,7 @@ export function NotificationCenter() {
       {toasts.map((t) => {
         const I = ICON[t.level] ?? Info;
         return (
-          <div key={t.id} role="status" className="pointer-events-auto animate-fade rounded-2xl bg-white border border-line shadow-float px-4 py-3 flex items-start gap-3">
+          <div key={t.id} role="status" className="pointer-events-auto animate-fade rounded-2xl bg-pop border border-line shadow-float px-4 py-3 flex items-start gap-3">
             <I size={20} className={`mt-0.5 shrink-0 ${TONE[t.level] ?? ""}`} />
             <button className="flex-1 min-w-0 text-left" onClick={() => { dismiss(t.id); if (t.order_id) nav(`/order-book?order=${t.order_id}`); }}>
               <div className="text-[14.5px] lg:text-[15px] font-medium">{t.title}</div>

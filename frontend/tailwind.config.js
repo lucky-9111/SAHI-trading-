@@ -2,27 +2,33 @@
 export default {
   // hover styles only where a pointer can really hover: on a phone a tapped row never stays highlighted
   future: { hoverOnlyWhenSupported: true },
+  // dark theme: the "dark" class on <html> (src/theme.ts)
+  darkMode: "class",
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      // every colour is a CSS variable (styles/index.css) so the dark theme can swap the whole palette
       colors: {
-        bg: "#ffffff",
-        ink: "#111111",          // main text, active pills
-        soft: "#f6f6f6",         // info strips, page background on desktop
-        panel: "#ffffff",
-        panel2: "#ececec",       // segmented-control track, round grey buttons
-        line: "#e4e4e4",         // hairlines, card borders
-        muted: "#6e6e6e",        // secondary text
-        faint: "#9b9b9b",        // disabled segment text
-        up: "#1a9a6b",           // positive change text
-        down: "#d33a3a",         // negative change text
-        buy: "#136b43",          // Buy button
-        sell: "#c4382f",         // Sell button
-        buybg: "#d8f3e6",
-        sellbg: "#fde3e1",
-        peach: "#fde4c8",        // bottom info banner
-        brand: "#c2177a",        // magenta accent
-        accent: "#111111",
+        bg: "rgb(var(--c-bg) / <alpha-value>)",
+        ink: "rgb(var(--c-ink) / <alpha-value>)",  // main text, active pills
+        soft: "rgb(var(--c-soft) / <alpha-value>)",  // info strips, page background on desktop
+        panel: "rgb(var(--c-panel) / <alpha-value>)",
+        pop: "rgb(var(--c-pop) / <alpha-value>)",  // floating menus and tooltips (a step lighter in dark)
+        panel2: "rgb(var(--c-panel2) / <alpha-value>)",  // segmented-control track, round grey buttons
+        line: "rgb(var(--c-line) / <alpha-value>)",  // hairlines, card borders
+        muted: "rgb(var(--c-muted) / <alpha-value>)",  // secondary text
+        faint: "rgb(var(--c-faint) / <alpha-value>)",  // disabled segment text
+        up: "rgb(var(--c-up) / <alpha-value>)",  // positive change text
+        down: "rgb(var(--c-down) / <alpha-value>)",  // negative change text
+        buy: "rgb(var(--c-buy) / <alpha-value>)",  // Buy button
+        sell: "rgb(var(--c-sell) / <alpha-value>)",  // Sell button
+        buybg: "rgb(var(--c-buybg) / <alpha-value>)",
+        sellbg: "rgb(var(--c-sellbg) / <alpha-value>)",
+        peach: "rgb(var(--c-peach) / <alpha-value>)",  // bottom info banner
+        brand: "rgb(var(--c-brand) / <alpha-value>)",  // magenta accent
+        accent: "rgb(var(--c-accent) / <alpha-value>)",
+        onink: "rgb(var(--c-onink) / <alpha-value>)",  // text on an ink (black / in dark mode white) button
+        inkhi: "rgb(var(--c-inkhi) / <alpha-value>)",  // hover on an ink button
       },
       fontFamily: {
         sans: ["Figtree", "Inter", "system-ui", "Segoe UI", "Roboto", "sans-serif"],

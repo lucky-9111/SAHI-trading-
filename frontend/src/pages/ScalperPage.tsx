@@ -68,10 +68,10 @@ function SessionTimer() {
 }
 
 function Pill({ children, onClick, cls = "" }: { children: ReactNode; onClick?: () => void; cls?: string }) {
-  return <button onClick={onClick} className={`shrink-0 h-[32px] px-4 rounded-full bg-white text-[15px] whitespace-nowrap flex items-center gap-1.5 press ${onClick ? "hover:bg-[#f6f6f6]" : "cursor-default"} ${cls}`}>{children}</button>;
+  return <button onClick={onClick} className={`shrink-0 h-[32px] px-4 rounded-full bg-panel text-[15px] whitespace-nowrap flex items-center gap-1.5 press ${onClick ? "hover:bg-[#f6f6f6] dark:hover:bg-[#222222]" : "cursor-default"} ${cls}`}>{children}</button>;
 }
 function RoundBtn({ children, onClick, label }: { children: ReactNode; onClick?: () => void; label: string }) {
-  return <button aria-label={label} onClick={onClick} className="shrink-0 h-[32px] w-[32px] rounded-full bg-white grid place-items-center press hover:bg-[#f6f6f6]">{children}</button>;
+  return <button aria-label={label} onClick={onClick} className="shrink-0 h-[32px] w-[32px] rounded-full bg-panel grid place-items-center press hover:bg-[#f6f6f6] dark:hover:bg-[#222222]">{children}</button>;
 }
 function SheetHead({ children }: { children: ReactNode }) {
   return <div className="px-4 pt-3 pb-3.5 border-b border-line text-[21px]">{children}</div>;
@@ -94,7 +94,7 @@ function ChartCard({ title, onTitle, extra, price, change, pct, right, chart, lo
   const [box, h] = useHeight<HTMLDivElement>();
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex-1 min-h-0 min-w-0 bg-white rounded-[20px] flex flex-col overflow-hidden">
+    <div className="flex-1 min-h-0 min-w-0 bg-panel rounded-[20px] flex flex-col overflow-hidden">
       <div className="shrink-0 flex items-start justify-between gap-2 pl-6 pr-3 pt-3 pb-1">
         <div className="min-w-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -110,16 +110,16 @@ function ChartCard({ title, onTitle, extra, price, change, pct, right, chart, lo
       <div ref={box} className="relative flex-1 min-h-0">
         {h > 0 && chart(h)}
         <div className="absolute left-4 top-2 z-[6]">
-          <button onClick={() => setOpen(!open)} className="h-[26px] pl-3 pr-2 rounded-full border border-line bg-white flex items-center gap-1.5 text-[14.5px] transition-colors hover:border-[#cfcfcf]" aria-label="Lots">
+          <button onClick={() => setOpen(!open)} className="h-[26px] pl-3 pr-2 rounded-full border border-line bg-panel flex items-center gap-1.5 text-[14.5px] transition-colors hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]" aria-label="Lots">
             {lots} <ChevronDown size={15} strokeWidth={1.8} />
           </button>
           {open && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-              <div className="absolute top-8 left-0 z-50 w-[92px] max-h-[220px] overflow-y-auto rounded-2xl bg-white shadow-float py-1 animate-fade">
+              <div className="absolute top-8 left-0 z-50 w-[92px] max-h-[220px] overflow-y-auto rounded-2xl bg-pop shadow-float py-1 animate-fade">
                 {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => (
                   <button key={n} onClick={() => { onLots(n); setOpen(false); }}
-                          className={`w-full h-9 text-[15px] ${n === lots ? "bg-[#ececec] font-medium" : "hover:bg-soft active:bg-soft"}`}>{n} {n === 1 ? "lot" : "lots"}</button>
+                          className={`w-full h-9 text-[15px] ${n === lots ? "bg-[#ececec] dark:bg-[#2a2a2a] font-medium" : "hover:bg-soft active:bg-soft"}`}>{n} {n === 1 ? "lot" : "lots"}</button>
                 ))}
               </div>
             </>
@@ -302,8 +302,8 @@ export default function ScalperPage() {
 
   const intervalPill = (which: "top" | "bottom") => (
     <button onClick={() => setMenu(which)}
-            className={`h-[34px] pl-4 pr-3 rounded-full flex items-center gap-2 text-[16px] transition-colors ${menu === which ? "bg-ink text-white" : "bg-[#ececec]"}`}>
-      {tfLabel(which === "top" ? tfTop : tfBottom)}<span className={`h-4 border-l ${menu === which ? "border-white/40" : "border-[#c8c8c8]"}`} /><ListFilter size={18} strokeWidth={1.8} />
+            className={`h-[34px] pl-4 pr-3 rounded-full flex items-center gap-2 text-[16px] transition-colors ${menu === which ? "bg-ink text-onink" : "bg-[#ececec] dark:bg-[#2a2a2a]"}`}>
+      {tfLabel(which === "top" ? tfTop : tfBottom)}<span className={`h-4 border-l ${menu === which ? "border-white/40" : "border-[#c8c8c8] dark:border-[#4a4a4a]"}`} /><ListFilter size={18} strokeWidth={1.8} />
     </button>
   );
 
@@ -332,7 +332,7 @@ export default function ScalperPage() {
                change={liveQuote?.change != null ? Number(liveQuote.change) : null} pct={liveQuote?.pct != null ? Number(liveQuote.pct) : null}
                right={<>
                  <button aria-label="Sync across charts" onClick={() => setSheet("sync")}
-                         className={`h-[32px] w-[32px] rounded-full grid place-items-center ${synced ? "bg-ink text-white" : "bg-[#e2e2e2]"}`}><Link2 size={17} strokeWidth={1.9} /></button>
+                         className={`h-[32px] w-[32px] rounded-full grid place-items-center ${synced ? "bg-ink text-onink" : "bg-[#e2e2e2] dark:bg-[#3a3a3a]"}`}><Link2 size={17} strokeWidth={1.9} /></button>
                  {intervalPill("top")}
                </>}
                lots={lotsTop} onLots={setLotsTop}
@@ -360,7 +360,7 @@ export default function ScalperPage() {
   if (!accounts.length) return <div className="p-6 text-muted">Create a virtual portfolio on Home first.</div>;
 
   return (
-    <div className="h-[100dvh] flex flex-col bg-[#e9e9e9]">
+    <div className="h-[100dvh] flex flex-col bg-[#e9e9e9] dark:bg-[#0b0b0b]">
       {/* header pills */}
       <div className="shrink-0 relative h-[64px] lg:h-[68px] pt-safe">
         <div className="h-full flex items-center gap-2 overflow-x-auto no-scrollbar pl-3 pr-16">
@@ -374,22 +374,22 @@ export default function ScalperPage() {
           <Pill onClick={() => openSheet("alerts")}>Super Alerts</Pill>
           <Pill onClick={() => { setTopKind(kind); openSheet("top"); }}>Top Options</Pill>
         </div>
-        <div className="absolute right-0 top-0 bottom-0 w-20 pointer-events-none bg-gradient-to-l from-[#e9e9e9] via-[#e9e9e9]/90 to-transparent" />
+        <div className="absolute right-0 top-0 bottom-0 w-20 pointer-events-none bg-gradient-to-l from-[#e9e9e9] via-[#e9e9e9]/90 to-transparent dark:from-[#0b0b0b] dark:via-[#0b0b0b]/90" />
         <button aria-label="Scalper settings" onClick={() => setSheet("settings")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 h-[34px] w-[34px] rounded-full bg-white shadow-card grid place-items-center press hover:bg-[#f6f6f6]"><EllipsisVertical size={20} strokeWidth={2} /></button>
+                className="absolute right-3 top-1/2 -translate-y-1/2 h-[34px] w-[34px] rounded-full bg-panel shadow-card grid place-items-center press hover:bg-[#f6f6f6] dark:hover:bg-[#222222]"><EllipsisVertical size={20} strokeWidth={2} /></button>
       </div>
 
-      {error && <div className="mx-3 mb-2 rounded-2xl bg-white px-4 py-3 text-[14px] text-down" role="alert">{error}</div>}
+      {error && <div className="mx-3 mb-2 rounded-2xl bg-panel px-4 py-3 text-[14px] text-down" role="alert">{error}</div>}
 
       {/* charts */}
       <div ref={areaRef} className={`flex-1 min-h-0 flex ${landscape ? "flex-row" : "flex-col"} px-1 pb-1`}
            onPointerMove={onHandleMove} onPointerUp={() => { dragRef.current = false; }} onPointerCancel={() => { dragRef.current = false; }}>
         <div className="min-h-0 min-w-0 flex" style={{ flexBasis: `${prefs.split * 100}%`, flexGrow: 0, flexShrink: 0 }}>
-          {prefs.layout === "callput" ? optCard("top", topLeg, "CE", false) : underCard ?? <div className="flex-1 bg-white rounded-[20px] skeleton" />}
+          {prefs.layout === "callput" ? optCard("top", topLeg, "CE", false) : underCard ?? <div className="flex-1 bg-panel rounded-[20px] skeleton" />}
         </div>
         <div className={`shrink-0 grid place-items-center touch-none ${landscape ? "w-[14px] cursor-col-resize" : "h-[14px] cursor-row-resize"}`}
              onPointerDown={(e) => { dragRef.current = true; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); }}>
-          <span className={`rounded-full bg-[#222] ${landscape ? "h-9 w-1" : "w-9 h-1"}`} />
+          <span className={`rounded-full bg-[#222] dark:bg-[#5a5a5a] ${landscape ? "h-9 w-1" : "w-9 h-1"}`} />
         </div>
         <div className="flex-1 min-h-0 min-w-0 flex">
           {prefs.layout === "callput" ? optCard("bottom", bottomLeg, "PE", false) : optCard("bottom", bottomLeg, kind, true)}
@@ -397,7 +397,7 @@ export default function ScalperPage() {
       </div>
 
       {/* quick trade */}
-      <div className="shrink-0 bg-white px-3 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom))] grid grid-cols-2 gap-3">
+      <div className="shrink-0 bg-panel px-3 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom))] grid grid-cols-2 gap-3">
         {prefs.layout === "callput" ? (
           <>
             <button disabled={busy || !topLeg} className="btn h-11 text-[15.5px] text-white bg-buy" onClick={() => place(topLeg, "BUY", lotsTop)}>Buy Call · {lotsTop}</button>
@@ -411,7 +411,7 @@ export default function ScalperPage() {
         )}
       </div>
 
-      {toast && <div role="status" className="fixed left-1/2 -translate-x-1/2 bottom-24 z-[80] max-w-[90vw] rounded-2xl bg-ink text-white px-4 py-2.5 text-[14px] text-center animate-fade">{toast}</div>}
+      {toast && <div role="status" className="fixed left-1/2 -translate-x-1/2 bottom-24 z-[80] max-w-[90vw] rounded-2xl bg-ink text-onink px-4 py-2.5 text-[14px] text-center animate-fade">{toast}</div>}
 
       {/* ------------------------------------------------ sheets */}
       <Sheet open={sheet === "positions"} onClose={() => setSheet(null)} label="Positions">
@@ -472,7 +472,7 @@ export default function ScalperPage() {
               </button>
             ))}
           </div>
-          <button className="btn w-full h-12 mt-8 text-[16px] bg-ink text-white" onClick={() => nav("/funds")}>Add funds</button>
+          <button className="btn w-full h-12 mt-8 text-[16px] bg-ink text-onink" onClick={() => nav("/funds")}>Add funds</button>
         </div>
       </Sheet>
 
@@ -500,7 +500,7 @@ export default function ScalperPage() {
             </div>
           )}
           <div className="flex-1" />
-          <div className="m-4 rounded-[12px] border border-line bg-[#efefef] px-4 py-3 text-[15px] text-[#444] leading-snug">
+          <div className="m-4 rounded-[12px] border border-line bg-[#efefef] dark:bg-[#2a2a2a] px-4 py-3 text-[15px] text-[#444] dark:text-[#bdbdbd] leading-snug">
             • Alerts are checked against live prices while SAHI is open, and fire once.
           </div>
         </div>
@@ -513,7 +513,7 @@ export default function ScalperPage() {
             <div className="text-[14px] text-muted mt-0.5">LTP {alertOn.ltp != null ? alertOn.ltp.toFixed(2) : "—"}</div>
             <div className="mt-5"><Segmented items={[["above", "Price goes above"], ["below", "Price goes below"]]} value={alertOp} onChange={setAlertOp} /></div>
             <input className="input mt-4 text-[17px]" type="number" inputMode="decimal" step="0.05" value={alertPrice} onChange={(e) => setAlertPrice(e.target.value)} aria-label="Alert price" />
-            <button className="btn w-full h-12 mt-5 text-[16px] bg-ink text-white" disabled={!(Number(alertPrice) > 0)} onClick={() => {
+            <button className="btn w-full h-12 mt-5 text-[16px] bg-ink text-onink" disabled={!(Number(alertPrice) > 0)} onClick={() => {
               saveAlerts([...alerts, { id: uuid(), key: alertOn.key, label: alertOn.label, op: alertOp, price: Number(alertPrice) }]);
               say(`Alert set: ${alertOn.label} ${alertOp} ${Number(alertPrice).toFixed(2)}`); setSheet("alerts");
             }}>Create alert</button>
@@ -536,7 +536,7 @@ export default function ScalperPage() {
                         className={`w-full flex items-start justify-between gap-3 py-4 text-left active:bg-soft ${i < topRows.length - 1 ? "border-b border-line" : ""}`}>
                   <div>
                     <div className="text-[16.5px]">{symbol} {expiryText(expiry)} {strikeText(x.strike)} {topKind === "CE" ? "Call" : "Put"}</div>
-                    <span className="inline-block mt-1.5 px-2 py-[1px] rounded-full bg-[#ececec] text-[12.5px] text-[#444]">{tag}</span>
+                    <span className="inline-block mt-1.5 px-2 py-[1px] rounded-full bg-[#ececec] dark:bg-[#2a2a2a] text-[12.5px] text-[#444] dark:text-[#bdbdbd]">{tag}</span>
                   </div>
                   <div className="text-right">
                     <div className="text-[16.5px] font-medium tabular-nums">{lv.ltp != null ? Number(lv.ltp).toFixed(2) : "—"}</div>
@@ -551,13 +551,13 @@ export default function ScalperPage() {
 
       <Sheet open={sheet === "settings"} onClose={() => setSheet(null)} label="Scalper settings">
         <div className="px-4 pb-[calc(16px+env(safe-area-inset-bottom))]">
-          <div className="pt-3 pb-3 px-2 text-[17px] text-[#444]">Scalper Settings</div>
+          <div className="pt-3 pb-3 px-2 text-[17px] text-[#444] dark:text-[#bdbdbd]">Scalper Settings</div>
           <div className="rounded-[18px] border border-line divide-y divide-line overflow-hidden">
             <SettingRow icon={<SlidersHorizontal size={24} strokeWidth={1.7} />} title="Order defaults" sub="Set auto SL/TP, default order types and quantity" onClick={() => setSheet("defaults")} />
             <SettingRow icon={<Rows2 size={24} strokeWidth={1.7} />} title="Layout selection" sub="Index + Call/Put, Call + Put" onClick={() => setSheet("layout")} />
             <SettingRow icon={<Link2 size={24} strokeWidth={1.7} />} title="Sync across charts" sub="Crosshair and Time interval sync" onClick={() => setSheet("sync")} />
           </div>
-          <div className="pt-6 pb-3 px-2 text-[17px] text-[#444]">Learn</div>
+          <div className="pt-6 pb-3 px-2 text-[17px] text-[#444] dark:text-[#bdbdbd]">Learn</div>
           <div className="rounded-[18px] border border-line divide-y divide-line overflow-hidden">
             <SettingRow icon={<Presentation size={24} strokeWidth={1.7} />} title="Practice mode" sub="Every trade here uses virtual money" onClick={() => say("SAHI Paper Trading: every trade is already practice with virtual money")} />
             <SettingRow icon={<CircleHelp size={24} strokeWidth={1.7} />} title="Guided tour" sub="Step by step guide to use Scalper" onClick={() => say("Guided tour is coming soon")} />
@@ -628,7 +628,7 @@ export default function ScalperPage() {
           <div className="max-h-[60vh] overflow-y-auto">
             {chain?.rows.map((r) => (
               <button key={r.strike} onClick={() => { setStrike(r.strike); setSheet(null); }}
-                      className={`w-full grid grid-cols-3 items-center px-4 py-3 border-b border-line text-[15.5px] tabular-nums ${r.strike === strike ? "bg-[#f1f1f1]" : "active:bg-soft"}`}>
+                      className={`w-full grid grid-cols-3 items-center px-4 py-3 border-b border-line text-[15.5px] tabular-nums ${r.strike === strike ? "bg-[#f1f1f1] dark:bg-[#222222]" : "active:bg-soft"}`}>
                 <span className="text-left">{r.ce?.ltp != null ? Number(r.ce.ltp).toFixed(2) : "—"}<span className="text-[12px] text-muted"> C</span></span>
                 <span className="text-center font-medium">{strikeText(r.strike)}{r.strike === chain.atm_strike && <span className="text-[11px] text-muted"> ATM</span>}</span>
                 <span className="text-right">{r.pe?.ltp != null ? Number(r.pe.ltp).toFixed(2) : "—"}<span className="text-[12px] text-muted"> P</span></span>

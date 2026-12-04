@@ -1,12 +1,12 @@
 /** Hand-drawn style line art, nav icons, the app mark and commodity icons. All original SVG. */
 import type { SVGProps } from "react";
 
-const sketch = { fill: "none", stroke: "#4a4a4a", strokeWidth: 2.2, strokeLinejoin: "round" as const, strokeLinecap: "round" as const };
+const sketch = { fill: "none", stroke: "currentColor", strokeWidth: 2.2, strokeLinejoin: "round" as const, strokeLinecap: "round" as const };
 
 function Hatch({ id }: { id: string }) {
   return (
     <pattern id={id} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-      <line x1="0" y1="0" x2="0" y2="7" stroke="#4a4a4a" strokeWidth="1.6" />
+      <line x1="0" y1="0" x2="0" y2="7" stroke="currentColor" strokeWidth="1.6" />
     </pattern>
   );
 }
@@ -14,7 +14,7 @@ function Hatch({ id }: { id: string }) {
 /** Open briefcase: the empty Portfolio. */
 export function BriefcaseArt() {
   return (
-    <svg viewBox="0 0 320 300" className="w-full h-auto" aria-hidden>
+    <svg viewBox="0 0 320 300" className="w-full h-auto text-[#4a4a4a] dark:text-[#bdbdbd]" aria-hidden>
       <defs><Hatch id="hb" /></defs>
       <g {...sketch}>
         <path d="M60 140 L180 108 L245 168 L125 205 Z" />
@@ -35,7 +35,7 @@ export function BriefcaseArt() {
 /** Clipboard and pencil: the empty Orders page. */
 export function ClipboardArt() {
   return (
-    <svg viewBox="0 0 320 300" className="w-full h-auto" aria-hidden>
+    <svg viewBox="0 0 320 300" className="w-full h-auto text-[#4a4a4a] dark:text-[#bdbdbd]" aria-hidden>
       <defs><Hatch id="hc" /></defs>
       <g {...sketch}>
         <path d="M120 40 L270 75 L215 280 L65 245 Z" />
@@ -57,7 +57,7 @@ export function ClipboardArt() {
 /** Magnifier over chart: generic "nothing here yet". */
 export function ChartArt() {
   return (
-    <svg viewBox="0 0 320 260" className="w-full h-auto" aria-hidden>
+    <svg viewBox="0 0 320 260" className="w-full h-auto text-[#4a4a4a] dark:text-[#bdbdbd]" aria-hidden>
       <defs><Hatch id="hd" /></defs>
       <g {...sketch}>
         <path d="M40 210 L280 210" />
@@ -66,7 +66,7 @@ export function ChartArt() {
         <path d="M160 210 L160 130 L190 130 L190 210" fill="url(#hd)" />
         <path d="M210 210 L210 70 L240 70 L240 210" />
         <path d="M50 120 L120 80 L170 100 L250 40" />
-        <circle cx="235" cy="150" r="32" fill="#fff" />
+        <circle cx="235" cy="150" r="32" style={{ fill: "rgb(var(--c-panel))" }} />
         <path d="M258 173 L290 205" strokeWidth="5" />
       </g>
     </svg>
@@ -86,13 +86,15 @@ export function AppMark({ size = 40 }: { size?: number }) {
 
 /* ---------------------------------------------------------------- bottom-nav icons (outline / filled) */
 type I = SVGProps<SVGSVGElement> & { active?: boolean };
+/** the cut-out lines on a filled (active) icon: white on black, black on white in the dark theme */
+const ON_INK = { stroke: "rgb(var(--c-onink))" };
 const base = (p: I) => ({ width: 30, height: 30, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, ...p });
 
 export function HomeIcon({ active, ...p }: I) {
   return (
     <svg {...base(p)}>
       <path d="M4.5 10.2c0-.9.4-1.7 1.1-2.2l5.2-4a2 2 0 0 1 2.4 0l5.2 4c.7.5 1.1 1.3 1.1 2.2v6.3a4 4 0 0 1-4 4h-7a4 4 0 0 1-4-4z" fill={active ? "currentColor" : "none"} />
-      <path d="M9.3 14.6c1.5 1.4 3.9 1.4 5.4 0" stroke={active ? "#fff" : "currentColor"} />
+      <path d="M9.3 14.6c1.5 1.4 3.9 1.4 5.4 0" style={active ? ON_INK : undefined} />
     </svg>
   );
 }
@@ -119,7 +121,7 @@ export function PortfolioIcon({ active, ...p }: I) {
     <svg {...base(p)}>
       <rect x="3.5" y="7" width="17" height="12.5" rx="2.5" fill={active ? "currentColor" : "none"} />
       <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" />
-      <path d="M3.5 12.5h17" stroke={active ? "#fff" : "currentColor"} /><path d="M10.5 12.5v1.5h3v-1.5" stroke={active ? "#fff" : "currentColor"} />
+      <path d="M3.5 12.5h17" style={active ? ON_INK : undefined} /><path d="M10.5 12.5v1.5h3v-1.5" style={active ? ON_INK : undefined} />
     </svg>
   );
 }

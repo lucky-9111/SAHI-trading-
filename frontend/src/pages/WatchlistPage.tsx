@@ -22,7 +22,7 @@ function Rows({ items, layout, edit, onRemove }: { items: Item[]; layout: Layout
     return (
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 py-4">
         {live.map((i) => (
-          <div key={i.instrument_id} className="card relative px-4 py-4 transition-colors hover:border-[#cfcfcf]">
+          <div key={i.instrument_id} className="card relative px-4 py-4 transition-colors hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]">
             <Link to={`/trade?symbol=${i.symbol}&exchange=${i.exchange}`} className="block active:opacity-60">
               <div className="text-[15px] lg:text-[16px] truncate pr-5">{displayName(i.symbol)}</div>
               <div className="text-[12px] lg:text-[13px] text-muted">{i.exchange}</div>
@@ -157,7 +157,7 @@ export default function WatchlistPage() {
                           action={<button className="btn-pill" onClick={addStock}>Search &amp; Add</button>} />
             ) : (
               <>
-                {!active.prices_available && <div className="text-[13px] lg:text-[14px] text-[#b26a00] pt-3">Prices are unavailable right now.</div>}
+                {!active.prices_available && <div className="text-[13px] lg:text-[14px] text-[#b26a00] dark:text-[#e0a24a] pt-3">Prices are unavailable right now.</div>}
                 <Rows items={active.items} layout={layout} edit={edit}
                       onRemove={(i) => run(() => api(`/api/watchlists/${active.id}/items/${i.instrument_id}`, { method: "DELETE" }))} />
               </>
@@ -166,10 +166,10 @@ export default function WatchlistPage() {
           <div className="h-20" />
           {/* floating search & add pill */}
           <div className="fixed left-1/2 -translate-x-1/2 bottom-[calc(76px+env(safe-area-inset-bottom))] lg:bottom-8 lg:left-[calc(50%+124px)] z-30">
-            <div className="flex items-center gap-1 rounded-full bg-white/95 backdrop-blur shadow-float border border-line pl-2 pr-1.5 py-1.5">
-              <button aria-label="Edit list" onClick={() => setEdit(!edit)} className={`h-11 w-11 grid place-items-center rounded-full transition-colors ${edit ? "bg-ink text-white" : "hover:bg-soft"}`}><Trash2 size={19} strokeWidth={1.7} /></button>
+            <div className="flex items-center gap-1 rounded-full bg-panel/95 backdrop-blur shadow-float border border-line pl-2 pr-1.5 py-1.5">
+              <button aria-label="Edit list" onClick={() => setEdit(!edit)} className={`h-11 w-11 grid place-items-center rounded-full transition-colors ${edit ? "bg-ink text-onink" : "hover:bg-soft"}`}><Trash2 size={19} strokeWidth={1.7} /></button>
               <span className="w-px h-6 bg-line" />
-              <button onClick={addStock} className="h-11 flex items-center gap-2 rounded-full bg-panel2 px-5 text-[15px] lg:text-[16px] text-[#444] whitespace-nowrap press hover:bg-[#e2e2e2]"><Search size={19} />Search &amp; Add</button>
+              <button onClick={addStock} className="h-11 flex items-center gap-2 rounded-full bg-panel2 px-5 text-[15px] lg:text-[16px] text-[#444] dark:text-[#bdbdbd] whitespace-nowrap press hover:bg-[#e2e2e2] dark:hover:bg-[#3a3a3a]"><Search size={19} />Search &amp; Add</button>
             </div>
           </div>
         </>

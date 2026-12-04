@@ -65,7 +65,7 @@ export function ToolTiles({ tiles }: { tiles: Tile[] }) {
     <div className="grid grid-cols-4 gap-2.5 lg:gap-3 px-4 lg:px-0 pt-2 pb-6">
       {tiles.map((t) => (
         <button key={t.key} onClick={t.onClick}
-                className="min-w-0 h-[56px] lg:h-[68px] rounded-[14px] bg-[#efefef] flex flex-col items-center justify-center gap-[3px] px-1 press hover:bg-[#e8e8e8] active:brightness-95">
+                className="min-w-0 h-[56px] lg:h-[68px] rounded-[14px] bg-[#efefef] dark:bg-[#2a2a2a] flex flex-col items-center justify-center gap-[3px] px-1 press hover:bg-[#e8e8e8] dark:hover:bg-[#2a2a2a] active:brightness-95">
           {TILE_ICONS[t.key]}
           <span className="text-[12px] lg:text-[13.5px] leading-[13px] lg:leading-[15px] text-ink text-center">{t.label}</span>
         </button>
@@ -89,7 +89,7 @@ export function MarketDepth({ snap }: { snap: Snapshot | null }) {
           <div className="pt-2.5">
             {bids.map((b, i) => (
               <div key={i} className={cell}>
-                <span className="absolute left-0 top-1 bottom-1 bg-[#d9fbe7] transition-[width] duration-300" style={{ width: `${(b.qty / maxBid) * 50}%` }} />
+                <span className="absolute left-0 top-1 bottom-1 bg-[#d9fbe7] dark:bg-[#16352a] transition-[width] duration-300" style={{ width: `${(b.qty / maxBid) * 50}%` }} />
                 <span className="relative pl-1">{b.price ? b.qty : "—"}</span>
                 <span className="relative">{b.price ? price(b.price) : "—"}</span>
               </div>
@@ -101,7 +101,7 @@ export function MarketDepth({ snap }: { snap: Snapshot | null }) {
           <div className="pt-2.5">
             {asks.map((a, i) => (
               <div key={i} className={cell}>
-                <span className="absolute right-0 top-1 bottom-1 bg-[#fde3e1] transition-[width] duration-300" style={{ width: `${(a.qty / maxAsk) * 50}%` }} />
+                <span className="absolute right-0 top-1 bottom-1 bg-[#fde3e1] dark:bg-[#3a1f1f] transition-[width] duration-300" style={{ width: `${(a.qty / maxAsk) * 50}%` }} />
                 <span className="relative">{a.price ? price(a.price) : "—"}</span>
                 <span className="relative pr-1">{a.price ? a.qty : "—"}</span>
               </div>
@@ -120,7 +120,7 @@ export function MarketDepth({ snap }: { snap: Snapshot | null }) {
 /* ---------------------------------------------------------------- live snapshot */
 function Marker() {
   return (
-    <svg width="14" height="26" viewBox="0 0 14 26" fill="none" stroke="#111" strokeWidth="2" strokeLinejoin="round">
+    <svg width="14" height="26" viewBox="0 0 14 26" fill="none" className="stroke-ink" strokeWidth="2" strokeLinejoin="round">
       <path d="M7 1v16" /><path d="M7 16.5 2 24h10z" />
     </svg>
   );
@@ -134,7 +134,7 @@ function RangeRow({ lowLabel, low, highLabel, high, at }: { lowLabel: string; lo
         <div className="text-[13.5px] lg:text-[14.5px] text-muted">{lowLabel}</div>
         <div className="text-[16px] lg:text-[17px] mt-0.5 tabular-nums">{low != null ? price(low) : "—"}</div>
       </div>
-      <div className="relative h-[14px] mt-4 rounded-[3px] bg-[#d9fbe7]">
+      <div className="relative h-[14px] mt-4 rounded-[3px] bg-[#d9fbe7] dark:bg-[#16352a]">
         {pct != null && <span className="absolute -top-[9px] -translate-x-1/2 transition-[left] duration-500" style={{ left: `${pct}%` }}><Marker /></span>}
       </div>
       <div className="text-right">
@@ -206,14 +206,14 @@ export function SimilarStocks({ symbol }: { symbol: string }) {
   return (
     <section className="pt-7 pb-7">
       <h2 className="text-[18px] lg:text-[20px] text-ink px-4 lg:px-0">Similar Stocks</h2>
-      <p className="px-4 lg:px-0 mt-2.5 text-[15px] lg:text-[16px] leading-[1.3] text-[#555]">
+      <p className="px-4 lg:px-0 mt-2.5 text-[15px] lg:text-[16px] leading-[1.3] text-[#555] dark:text-[#a3a3a3]">
         {data.full_name} operates in {data.industry} industry. Here are other {data.industry} stocks for you:
       </p>
       <div className="mt-4 flex gap-2.5 lg:gap-3 overflow-x-auto no-scrollbar px-4 lg:px-0">
         {rows.map((r) => (
           <Link key={r.symbol} to={`/trade?symbol=${encodeURIComponent(r.symbol)}&exchange=${r.exchange}`}
                 onClick={() => window.scrollTo({ top: 0 })}
-                className="shrink-0 min-w-[130px] lg:min-w-[150px] rounded-[18px] border border-line px-4 py-3.5 press hover:border-[#cfcfcf] active:bg-soft">
+                className="shrink-0 min-w-[130px] lg:min-w-[150px] rounded-[18px] border border-line px-4 py-3.5 press hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a] active:bg-soft">
             <div className="text-[15px] lg:text-[16px] text-ink whitespace-nowrap">{r.name}</div>
             <div className="mt-2.5 text-[16.5px] lg:text-[17.5px] tabular-nums">{r.ltp != null ? Number(r.ltp).toFixed(2) : "—"}</div>
             {r.change != null && r.pct != null && <div className={`text-[14px] lg:text-[15px] tabular-nums whitespace-nowrap ${pnlClass(r.change)}`}>{Number(r.change) > 0 ? "+" : ""}{Number(r.change).toFixed(2)} ({Math.abs(Number(r.pct)).toFixed(2)}%)</div>}

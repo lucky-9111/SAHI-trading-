@@ -27,8 +27,8 @@ interface OrderDetail extends OrderRow {
 
 /** Status label + colour. Every status shown here was set by the backend; the browser never decides an order's state. */
 export const STATUS: Record<string, [string, string]> = {
-  PENDING: ["Pending", "bg-[#fff1d6] text-[#8a5a00]"], OPEN: ["Open", "bg-[#e6f0ff] text-[#1f4fa8]"],
-  TRIGGER_PENDING: ["Trigger pending", "bg-[#e6f0ff] text-[#1f4fa8]"], PARTIALLY_FILLED: ["Partially filled", "bg-[#e9f7f0] text-up"],
+  PENDING: ["Pending", "bg-[#fff1d6] dark:bg-[#3a2e1a] text-[#8a5a00] dark:text-[#e0a24a]"], OPEN: ["Open", "bg-[#e6f0ff] dark:bg-[#1b2a44] text-[#1f4fa8] dark:text-[#7ea6f2]"],
+  TRIGGER_PENDING: ["Trigger pending", "bg-[#e6f0ff] dark:bg-[#1b2a44] text-[#1f4fa8] dark:text-[#7ea6f2]"], PARTIALLY_FILLED: ["Partially filled", "bg-[#e9f7f0] dark:bg-[#16352a] text-up"],
   FILLED: ["Executed", "bg-buybg text-buy"], REJECTED: ["Rejected", "bg-sellbg text-sell"],
   CANCELLED: ["Cancelled", "bg-soft text-muted"], EXPIRED: ["Expired", "bg-soft text-muted"],
 };
@@ -224,7 +224,7 @@ export default function OrderBookPage() {
                     <div className="row-price">{o.avg_price ? inr(o.avg_price) : o.limit_price ? inr(o.limit_price) : o.trigger_price ? inr(o.trigger_price) : "Market"}</div>
                     <div className="row-chg flex items-center justify-end gap-1.5"><StatusBadge status={o.status} /><span className="text-muted">{when(o.created_at)}</span></div>
                     {o.cancellable && (
-                      <button className="relative z-[1] mt-2 rounded-full border border-line bg-white px-3.5 py-1 text-[12px] lg:text-[13px] press hover:border-[#cfcfcf] disabled:opacity-40" disabled={busy === o.id} onClick={() => cancel(o.id)}>
+                      <button className="relative z-[1] mt-2 rounded-full border border-line bg-panel px-3.5 py-1 text-[12px] lg:text-[13px] press hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a] disabled:opacity-40" disabled={busy === o.id} onClick={() => cancel(o.id)}>
                         {busy === o.id ? "Cancelling…" : "Cancel"}
                       </button>
                     )}

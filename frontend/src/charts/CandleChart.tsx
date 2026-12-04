@@ -4,6 +4,7 @@ import {
 } from "lightweight-charts";
 import { Maximize, Minimize } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useIsDark } from "../theme";
 import { bollinger } from "../utils/indicators";
 import { AXIS_WIDTH, countdown, crosshairTime, firstIndexForDays, IST_SHIFT, nextBar, putBar, sameDay, tickMark, type ChartSync } from "./chartUtils";
 
@@ -70,6 +71,7 @@ export default function CandleChart({
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | ISeriesApi<"Line"> | null>(null);
   const barsRef = useRef<Candle[]>([]);   // the loaded candles plus the live updates
+  const dark = useIsDark();
   // The user's zoom/scroll survives rebuilds (indicator toggles). Only new candles (symbol/timeframe) re-fit the view.
   const viewRef = useRef<{ candles: Candle[]; range: LogicalRange | null } | null>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
@@ -306,11 +308,11 @@ export default function CandleChart({
     const intraday = !!tfSeconds;
     const chart = createChart(el.current, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "#ffffff" }, textColor: "#333333", fontSize: 11.5,
+      layout: { background: { type: ColorType.Solid, color: dark ? "#171717" : "#ffffff" }, textColor: dark ? "#a3a3a3" : "#333333", fontSize: 11.5,
                 fontFamily: "Figtree, Inter, system-ui, sans-serif", attributionLogo: false },
-      grid: { vertLines: { color: "#f1f3f5", visible: grid }, horzLines: { color: "#f1f3f5", visible: grid } },
-      rightPriceScale: { borderColor: "#e6e8eb", minimumWidth: AXIS_WIDTH, scaleMargins: { top: topMargin, bottom: showVolume ? 0.16 : 0.06 } },
-      timeScale: { borderColor: "#e6e8eb", timeVisible: true, secondsVisible: false, tickMarkFormatter: tickMark, rightOffset: 4 },
+      grid: { vertLines: { color: dark ? "#232323" : "#f1f3f5", visible: grid }, horzLines: { color: dark ? "#232323" : "#f1f3f5", visible: grid } },
+      rightPriceScale: { borderColor: dark ? "#2e2e2e" : "#e6e8eb", minimumWidth: AXIS_WIDTH, scaleMargins: { top: topMargin, bottom: showVolume ? 0.16 : 0.06 } },
+      timeScale: { borderColor: dark ? "#2e2e2e" : "#e6e8eb", timeVisible: true, secondsVisible: false, tickMarkFormatter: tickMark, rightOffset: 4 },
       localization: { timeFormatter: (t: Time) => crosshairTime(t, intraday) },
       crosshair: { mode: 0 },
     });
@@ -398,7 +400,7 @@ export default function CandleChart({
       viewRef.current = { candles, range: chart.timeScale().getVisibleLogicalRange() };
       chart.remove(); chartRef.current = null; seriesRef.current = null; priceLinesRef.current = [];
     };
-  }, [candles, ma, showBB, type, showVolume]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [candles, ma, showBB, type, showVolume, dark]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // another chart's crosshair: put ours on the same bar time (the last bar at or before it)
   useEffect(() => {
@@ -454,7 +456,7 @@ export default function CandleChart({
       </div>
       {/* OHLC of the bar under the crosshair */}
       {b && (
-        <div className="absolute left-2 top-1 z-[5] pointer-events-none flex flex-wrap items-center gap-x-2.5 rounded-md bg-white/85 px-1.5 py-0.5 text-[11.5px] lg:text-[12.5px] tabular-nums">
+        <div className="absolute left-2 top-1 z-[5] pointer-events-none flex flex-wrap items-center gap-x-2.5 rounded-md bg-panel/85 px-1.5 py-0.5 text-[11.5px] lg:text-[12.5px] tabular-nums">
           {([["O", b.open], ["H", b.high], ["L", b.low], ["C", b.close]] as const).map(([k, v]) => (
             <span key={k}><span className="text-muted">{k}</span> <span className={up ? "text-up" : "text-down"}>{f2(v)}</span></span>
           ))}
@@ -464,7 +466,7 @@ export default function CandleChart({
       )}
       {onFullscreen && (
         <button aria-label={fullscreen ? "Exit full screen" : "Full screen"} onClick={onFullscreen}
-                className="absolute bottom-0 right-0 z-[5] grid place-items-center text-[#333] bg-white" style={{ width: AXIS_WIDTH, height: 27 }}>
+                className="absolute bottom-0 right-0 z-[5] grid place-items-center text-[#333] dark:text-[#d4d4d4] bg-panel" style={{ width: AXIS_WIDTH, height: 27 }}>
           {fullscreen ? <Minimize size={19} strokeWidth={1.8} /> : <Maximize size={19} strokeWidth={1.8} />}
         </button>
       )}

@@ -1,14 +1,15 @@
-import { CalendarDays, ChevronRight, FileText, History, IndianRupee, KeyRound, LogOut, Settings, Shield, ShieldCheck, Target, Users, Wallet, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChevronRight, FileText, History, IndianRupee, KeyRound, LogOut, Moon, Settings, Shield, ShieldCheck, Target, Users, Wallet, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api } from "../services/api";
 import { Link } from "react-router-dom";
-import { BackBar } from "../components/ui";
+import { BackBar, Segmented } from "../components/ui";
+import { setThemeMode, useThemeMode, type ThemeMode } from "../theme";
 import { useAuth } from "../contexts/AuthContext";
 import { inr } from "../utils/format";
 
 function Tile({ to, icon, title, sub }: { to: string; icon: ReactNode; title: ReactNode; sub: string }) {
   return (
-    <Link to={to} className="card flex flex-col items-center justify-center text-center px-2 py-6 press hover:border-[#cfcfcf]">
+    <Link to={to} className="card flex flex-col items-center justify-center text-center px-2 py-6 press hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]">
       <div className="mb-3">{icon}</div>
       <div className="text-[16px] lg:text-[16px] leading-tight">{title}</div>
       <div className="text-[13px] lg:text-[13px] text-muted mt-1.5">{sub}</div>
@@ -24,7 +25,7 @@ function Item({ to, Icon, title, sub, danger, onClick }: { to?: string; Icon: Lu
         <div className="text-[16px] lg:text-[16px]">{title}</div>
         {sub && <div className="text-[13.5px] lg:text-[14px] text-muted mt-0.5 leading-snug">{sub}</div>}
       </div>
-      <ChevronRight size={22} strokeWidth={1.6} className="text-[#444] shrink-0" />
+      <ChevronRight size={22} strokeWidth={1.6} className="text-[#444] dark:text-[#bdbdbd] shrink-0" />
     </div>
   );
   return onClick
@@ -34,6 +35,21 @@ function Item({ to, Icon, title, sub, danger, onClick }: { to?: string; Icon: Lu
 
 function Group({ children }: { children: ReactNode }) {
   return <div className="card overflow-hidden divide-y divide-line [&>*]:mx-0">{children}</div>;
+}
+
+/** Light / Dark / follow the phone's setting. */
+function Appearance() {
+  const mode = useThemeMode();
+  return (
+    <Group>
+      <div className="flex items-center gap-4 pl-5 pr-3 py-[12px]">
+        <Moon size={26} strokeWidth={1.6} className="shrink-0" />
+        <div className="flex-1 min-w-0 text-[16px] truncate">Theme</div>
+        <Segmented<ThemeMode> size="sm" label="Theme" value={mode} onChange={setThemeMode} className="shrink-0 [&>button]:px-3.5"
+                   items={[["light", "Light"], ["dark", "Dark"], ["system", "Auto"]]} />
+      </div>
+    </Group>
+  );
 }
 
 function ChangePassword() {
@@ -70,7 +86,7 @@ export default function ProfilePage() {
       <div className="flex flex-col items-center pt-4 lg:pt-2">
         <div className="h-[96px] w-[96px] rounded-full border-[2.5px] border-line grid place-items-center font-serif text-[36px] lg:text-[44px]">{user?.name?.[0]?.toUpperCase()}</div>
         <div className="mt-4 text-[21px] lg:text-[25px] font-medium">{user?.name}</div>
-        <Link to="/settings" className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-panel2 px-4 py-1.5 text-[15px] lg:text-[16px] press hover:bg-[#e2e2e2]">Account details <ChevronRight size={17} /></Link>
+        <Link to="/settings" className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-panel2 px-4 py-1.5 text-[15px] lg:text-[16px] press hover:bg-[#e2e2e2] dark:hover:bg-[#3a3a3a]">Account details <ChevronRight size={17} /></Link>
       </div>
 
       <div className="grid grid-cols-3 gap-3 px-4 lg:px-0 mt-9">
@@ -97,6 +113,7 @@ export default function ProfilePage() {
             <Item to="/admin" Icon={Users} title="Admin console" sub="Users, audit log, announcements, market calendar" />
             {user.role === "developer" && <Item to="/dev" Icon={Shield} title="Developer console" sub="System health, SAHI API, switches, logs" />}
           </Group>)}
+        <Appearance />
         <ChangePassword />
         <Group>
           <Item Icon={LogOut} title="Logout" danger onClick={logout} />

@@ -35,7 +35,7 @@ export function IndexCard({ i, active, onClick, to }: { i: IndexRow; active?: bo
       <div className={`mt-1 lg:mt-1.5 text-[13px] lg:text-[15.5px] whitespace-nowrap ${pnlClass(i.change)}`}>{changeText(i.change, i.pct)}</div>
     </>
   );
-  const cls = `card shrink-0 w-[137px] lg:w-[210px] px-4 py-3 lg:py-4 text-left press hover:border-[#cfcfcf] ${active ? "!border-ink border-[1.5px]" : ""}`;
+  const cls = `card shrink-0 w-[137px] lg:w-[210px] px-4 py-3 lg:py-4 text-left press hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a] ${active ? "!border-ink border-[1.5px]" : ""}`;
   if (to) return <Link to={to} className={cls}>{body}</Link>;
   return <button onClick={onClick} className={cls}>{body}</button>;
 }
@@ -78,7 +78,7 @@ export function ContractRow({ r, icon }: { r: ContractQuote; icon?: boolean }) {
           <div className="row-sub flex items-center gap-2">
             <span>{commodity ? "MCX" : r.contract}</span>
             {r.expiry && (expToday
-              ? <span className="rounded-md bg-panel2 px-2 py-0.5 text-[12px] lg:text-[13px] text-[#555]">Expiry Today</span>
+              ? <span className="rounded-md bg-panel2 px-2 py-0.5 text-[12px] lg:text-[13px] text-[#555] dark:text-[#a3a3a3]">Expiry Today</span>
               : commodity && <span className="text-[12px] lg:text-[13px] text-faint">Exp {fmtExpiry(r.expiry)}</span>)}
           </div>
         </div>
