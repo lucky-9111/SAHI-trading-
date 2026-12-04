@@ -33,8 +33,8 @@ const RANGES: [string, string, string, number, string][] = [
 ];
 const MA = { period: 20, color: "#f59e0b" };
 
-interface Prefs { range: string; tf: string; rsi: boolean; ma: boolean; bb: boolean; type: "candles" | "line"; volume: boolean; grid: boolean; hiLo: boolean }
-const DEFAULTS: Prefs = { range: "1d", tf: "5m", rsi: true, ma: false, bb: false, type: "candles", volume: true, grid: false, hiLo: true };
+interface Prefs { range: string; tf: string; rsi: boolean; ma: boolean; bb: boolean; type: "candles" | "line"; volume: boolean; grid: boolean }
+const DEFAULTS: Prefs = { range: "1d", tf: "5m", rsi: true, ma: false, bb: false, type: "candles", volume: true, grid: false };
 const PREFS_KEY = "sahi.chart.v1";
 
 function loadPrefs(key: string, base: Prefs): Prefs {
@@ -187,7 +187,7 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
         {has && (
           <CandleChart key={`${symbol}:${tf}`} candles={candles} ma={ma} height={chartH} lines={lines} showBB={prefs.bb} live={live}
                        tfSeconds={tfSeconds(tf)} onLineDrag={onLineDrag} type={prefs.type} showVolume={prefs.volume} grid={prefs.grid}
-                       hiLo={prefs.hiLo} rangeDays={range[3]} sync={sync}
+                       rangeDays={range[3]} sync={sync}
                        drawMode={drawMode} drawings={drawings} onDraw={(d) => { saveDrawings([...drawings, d]); setDrawMode(null); }}
                        fullscreen={full} onFullscreen={scalper ? undefined : () => setFull(!full)}
                        crosshairAt={crosshairAt} onCrosshair={onCrosshair} topMargin={scalper ? 0.17 : 0.1} />
@@ -295,7 +295,6 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
             <Segmented size="sm" tone="light" items={[["candles", "Candles"], ["line", "Line"]]} value={prefs.type} onChange={(v) => set({ type: v })} />
           </div>
           <SwitchRow label="Volume" on={prefs.volume} onChange={(v) => set({ volume: v })} />
-          <SwitchRow label="High / low labels" sub="Highest and lowest price on screen" on={prefs.hiLo} onChange={(v) => set({ hiLo: v })} />
           <SwitchRow label="Grid lines" on={prefs.grid} onChange={(v) => set({ grid: v })} />
         </div>
       </Sheet>

@@ -295,7 +295,15 @@ def order_detail(order_id: int, acc: TradingAccount = Depends(owned_account), db
     history = [{"at": market_status.utc(o.created_at), "kind": "ORDER_RECEIVED", "title": "Order received",
                 "body": "after-market order" if o.after_market else ""}]
     history += [{"at": market_status.utc(n.created_at), "kind": n.kind, "title": n.title, "body": n.body} for n in events]
+    # stop_loss / target above are what the order was placed with. Once filled, the position holds the live levels
+    # (trailed on the chart or edited in Portfolio) and those are what the engine exits at, so show them too.
+    pid = next((f.position_id for f in fills if f.event == "FILL" and f.position_id), None)
+    pos = db.get(Position, pid) if pid and not o.reduce_only else None
+    live = pos if pos and pos.status == "OPEN" else None
     return {**order_out(db, o),
+            "position_open": live is not None,
+            "current_stop_loss": s(live.stop_loss) if live else None,
+            "current_target": s(live.target) if live else None,
             "fills": [{"at": market_status.utc(f.ts), "quantity": f.quantity, "price": s(f.price), "charges": s(f.charges),
                        "event": f.event, "reason": f.reason} for f in fills],
             "history": history}

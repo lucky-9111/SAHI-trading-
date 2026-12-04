@@ -19,6 +19,8 @@ interface OrderRow {
   strategy: string; chart_symbol: string; chart_exchange: string; stop_loss: string | null; target: string | null;
 }
 interface OrderDetail extends OrderRow {
+  /** the position this order opened is still open; current_* are its live levels */
+  position_open: boolean; current_stop_loss: string | null; current_target: string | null;
   fills: { at: string; quantity: number; price: string; charges: string | null; event: string; reason: string }[];
   history: { at: string; kind: string; title: string; body: string }[];
 }
@@ -94,8 +96,14 @@ function DetailSheet({ id, accountId, onClose, onCancel, busy }: { id: number; a
               <Field k="Quantity" v={d.quantity} />
               {d.limit_price && <Field k="Limit price" v={inr(d.limit_price)} />}
               {d.trigger_price && <Field k="Trigger price" v={inr(d.trigger_price)} />}
-              {d.stop_loss && <Field k="Stop loss" v={inr(d.stop_loss)} />}
-              {d.target && <Field k="Target" v={inr(d.target)} />}
+              {/* while the position is open its current SL / target (trailed on the chart or edited in Portfolio) are what count */}
+              {(["Stop loss", "Target"] as const).map((k) => {
+                const placed = k === "Stop loss" ? d.stop_loss : d.target;
+                const now = d.position_open ? (k === "Stop loss" ? d.current_stop_loss : d.current_target) : placed;
+                if (!placed && !now) return null;
+                const moved = d.position_open && placed && Number(placed) !== Number(now);
+                return <Field key={k} k={k} v={<>{now ? inr(now) : "—"}{moved && <span className="block text-[12px] text-muted">set at order {inr(placed)}</span>}</>} />;
+              })}
               <Field k="Placed" v={full(d.created_at)} />
               {d.expires_at && <Field k="Valid till" v={full(d.expires_at)} />}
               <Field k="Strategy" v={d.strategy} />

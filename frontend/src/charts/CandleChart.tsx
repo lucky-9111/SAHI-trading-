@@ -1,6 +1,6 @@
 import {
   CandlestickSeries, ColorType, createChart, HistogramSeries, LineSeries,
-  type IChartApi, type IPriceLine, type ISeriesApi, type LogicalRange, type Time, type UTCTimestamp,
+  type AutoscaleInfo, type IChartApi, type IPriceLine, type ISeriesApi, type LogicalRange, type Time, type UTCTimestamp,
 } from "lightweight-charts";
 import { Maximize, Minimize } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -44,7 +44,7 @@ const f2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, 
 
 export default function CandleChart({
   candles, ma, height = 520, lines = [], showBB = false, live = null, tfSeconds, onLineDrag,
-  type = "candles", showVolume = true, grid = false, hiLo = true, rangeDays = null, sync,
+  type = "candles", showVolume = true, grid = false, rangeDays = null, sync,
   drawMode = null, drawings = [], onDraw, fullscreen = false, onFullscreen, crosshairAt, onCrosshair, topMargin = 0.1,
 }: {
   candles: Candle[]; ma: { period: number; color: string }[]; height?: number; lines?: PriceLine[]; showBB?: boolean;
@@ -53,8 +53,6 @@ export default function CandleChart({
   /** a draggable line was dropped at a new price; resolve false to snap it back */
   onLineDrag?: (id: string, price: number) => Promise<boolean>;
   type?: "candles" | "line"; showVolume?: boolean; grid?: boolean;
-  /** "•221.18" at the highest and lowest bar on screen */
-  hiLo?: boolean;
   /** show only the last N calendar days (Range); null = every loaded bar */
   rangeDays?: number | null;
   /** keeps the RSI pane under the chart scrolled together with it */
@@ -80,8 +78,6 @@ export default function CandleChart({
   const linesKey = JSON.stringify(lines);
   const tfRef = useRef(tfSeconds);
   tfRef.current = tfSeconds;
-  const hiLoRef = useRef(hiLo);
-  hiLoRef.current = hiLo;
   const drawingsRef = useRef(drawings);
   drawingsRef.current = drawings;
   const drawModeRef = useRef(drawMode);
@@ -94,8 +90,6 @@ export default function CandleChart({
   // overlay elements, moved every frame (no React re-render)
   const labelBoxRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<HTMLDivElement[]>([]);
-  const hiRef = useRef<HTMLDivElement>(null);
-  const loRef = useRef<HTMLDivElement>(null);
   const sepBoxRef = useRef<HTMLDivElement>(null);
   const lastRef = useRef<HTMLDivElement>(null);
   const lastLineRef = useRef<HTMLDivElement>(null);
@@ -114,7 +108,7 @@ export default function CandleChart({
       const d = document.createElement("div");
       d.textContent = l.drag ? dragTitle(l.drag, l.price) : l.title;
       d.style.cssText = `position:absolute;left:8px;top:0;transform:translateY(-50%);display:none;white-space:nowrap;`
-        + `padding:1px 6px;border-radius:4px;font-size:11.5px;line-height:17px;color:#fff;background:${l.color};`;
+        + `padding:0 4px;border-radius:3px;font-size:9.5px;line-height:13px;color:#fff;background:${l.color};opacity:0.85;`;
       box.appendChild(d);
       return d;
     });
@@ -142,29 +136,6 @@ export default function CandleChart({
 
       const r = ts.getVisibleLogicalRange();
       const from = r ? Math.max(0, Math.ceil(r.from)) : 0, to = r ? Math.min(bars.length - 1, Math.floor(r.to)) : bars.length - 1;
-
-      // highest high / lowest low on screen
-      const hi = hiRef.current, lo = loRef.current;
-      if (hi && lo) {
-        let hiI = -1, loI = -1;
-        if (hiLoRef.current) for (let i = from; i <= to; i++) {
-          if (hiI < 0 || bars[i].high > bars[hiI].high) hiI = i;
-          if (loI < 0 || bars[i].low < bars[loI].low) loI = i;
-        }
-        const place = (d: HTMLDivElement, i: number, value: number) => {
-          const x = i >= 0 ? ts.logicalToCoordinate(i as never) : null, y = i >= 0 ? s.priceToCoordinate(value) : null;
-          if (x == null || y == null || y < 0 || y > plotH) { d.style.display = "none"; return; }
-          const flip = x > plotW - 84;
-          d.style.display = "flex";
-          d.style.top = `${y}px`;
-          d.style.left = flip ? "" : `${x}px`;
-          d.style.right = flip ? `${el.current!.clientWidth - x}px` : "";
-          d.style.flexDirection = flip ? "row-reverse" : "row";
-          (d.lastChild as HTMLElement).textContent = f2(value);
-        };
-        place(hi, hiI, hiI >= 0 ? bars[hiI].high : 0);
-        place(lo, loI, loI >= 0 ? bars[loI].low : 0);
-      }
 
       // dotted line where a new day starts (intraday timeframes)
       const box = sepBoxRef.current;
@@ -352,6 +323,19 @@ export default function CandleChart({
         upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN,
         priceLineVisible: false, lastValueVisible: false,
       });
+    // Entry / SL / target always stay in view: the price scale stretches to include them even when you scroll back
+    // to months where price was far away (otherwise the lines sit off the top or bottom of the chart).
+    series.applyOptions({
+      autoscaleInfoProvider: (base: () => AutoscaleInfo | null) => {
+        const info = base();
+        const levels = linesRef.current.map((l) => l.price).filter((p) => p > 0);
+        if (!info?.priceRange || !levels.length) return info;
+        return { ...info, priceRange: {
+          minValue: Math.min(info.priceRange.minValue, ...levels),
+          maxValue: Math.max(info.priceRange.maxValue, ...levels),
+        } };
+      },
+    });
     if (type === "line") (series as ISeriesApi<"Line">).setData(candles.map((c) => ({ time: c.time as UTCTimestamp, value: c.close })));
     else (series as ISeriesApi<"Candlestick">).setData(candles.map((c) => ({ ...c, time: c.time as UTCTimestamp })));
     seriesRef.current = series;
@@ -463,12 +447,6 @@ export default function CandleChart({
       <div ref={sepBoxRef} className="absolute inset-0 pointer-events-none overflow-hidden z-[2]" />
       <svg ref={svgRef} className="absolute left-0 top-0 pointer-events-none z-[2]" />
       <div ref={labelBoxRef} className="absolute inset-0 pointer-events-none overflow-hidden z-[3]" />
-      {/* highest / lowest bar on screen */}
-      {([hiRef, loRef] as const).map((r, k) => (
-        <div key={k} ref={r} className="absolute pointer-events-none z-[3] items-center -translate-y-1/2 text-[11.5px] text-[#222] tabular-nums whitespace-nowrap" style={{ display: "none" }}>
-          <span className="w-5 border-t border-[#555]" /><span className="h-[5px] w-[5px] rounded-full bg-[#222] mx-[3px]" /><span />
-        </div>
-      ))}
       <div ref={lastLineRef} className="absolute pointer-events-none z-[2] border-t border-dashed" style={{ display: "none" }} />
       <div ref={lastRef} className="absolute right-0 pointer-events-none z-[4] -translate-y-1/2 rounded-[4px] px-1.5 py-[2px] text-white text-[11.5px] leading-[14px] tabular-nums text-left"
            style={{ display: "none", width: AXIS_WIDTH - 2 }}>

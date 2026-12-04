@@ -52,11 +52,10 @@ export function MarketPill({ exchange = "NSE", hint = true, hintClass = "" }: { 
   );
 }
 
-/** Thin bar at the top of phone screens: market status + order activity bell. */
+/** Thin bar at the top of phone screens: order activity bell. */
 export function MarketBar() {
   return (
-    <div className="lg:hidden flex items-center justify-between gap-3 px-4 pt-2">
-      <MarketPill />
+    <div className="lg:hidden flex items-center justify-end gap-3 px-4 pt-2">
       <NotificationBell className="h-9 w-9 grid place-items-center rounded-full text-ink active:bg-soft" />
     </div>
   );

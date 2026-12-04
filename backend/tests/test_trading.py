@@ -303,6 +303,18 @@ def test_modify_stop_loss_and_target(client, auth, acct, px):
     assert bad.status_code == 400
 
 
+def test_order_detail_shows_trailed_stop_loss(client, auth, acct, px):
+    oid = order(client, auth, acct, stop_loss="950", target="1100").json()["id"]
+    pid = positions(client, auth, acct)[0]["id"]
+    client.patch(f"/api/accounts/{acct}/positions/{pid}", json={"stop_loss": "980"}, headers=auth)
+    d = client.get(f"/api/accounts/{acct}/orders/{oid}", headers=auth).json()
+    assert d["stop_loss"] == "950.00"                       # as placed
+    assert d["position_open"] and d["current_stop_loss"] == "980.00" and d["current_target"] == "1100.00"
+    client.post(f"/api/accounts/{acct}/positions/{pid}/exit", json={}, headers=auth)
+    d = client.get(f"/api/accounts/{acct}/orders/{oid}", headers=auth).json()
+    assert not d["position_open"] and d["current_stop_loss"] is None
+
+
 def test_other_users_cannot_touch_account_trading(client, auth, acct, px):
     order(client, auth, acct)
     h2 = register(client, "other@example.com")

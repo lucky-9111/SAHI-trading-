@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../services/api";
 import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import { AppMark, HomeIcon, OrdersIcon, PortfolioIcon, TradeIcon, WatchIcon } from "../components/art";
-import { MarketBar, MarketPill } from "../components/MarketStatus";
+import { MarketBar } from "../components/MarketStatus";
 import { NotificationBell, NotificationCenter } from "../components/Notifications";
 import SearchOverlay, { openSearch } from "../components/search";
 import { useAuth } from "../contexts/AuthContext";
@@ -93,8 +93,6 @@ function DesktopChrome() {
         <button onClick={() => openSearch()} className="flex-1 min-w-0 max-w-[520px] h-12 flex items-center gap-3 rounded-full border border-line px-5 text-left text-[15px] lg:text-[16px] text-faint hover:border-[#cfcfcf] transition-colors">
           <Search size={20} className="text-ink shrink-0" /><span className="truncate">Search SAHI</span>
         </button>
-        {/* small laptops (under 1280 px): the "· Opens …" part steps aside so the bar never runs off the screen */}
-        <MarketPill hintClass="hidden xl:inline" />
         <FeedDot />
         <div className="flex-1 max-xl:flex-none" />
         <NotificationBell />
