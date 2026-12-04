@@ -63,8 +63,8 @@ def search(q: str = Query(min_length=1, max_length=50), limit: int = Query(10, g
     out = [{"id": i.id, "symbol": i.symbol, "name": i.name, "exchange": i.exchange,
             "instrument_type": i.instrument_type} for i in rows if i.instrument_type == "EQ"]
     # Index underlyings are tradable only through futures/options
-    idx = [{"id": -n, "symbol": u, "name": None, "exchange": "NSE", "instrument_type": "IDX"}
-           for n, u in enumerate(INDEX_UNDERLYINGS, 1) if len(term) >= 3 and u.startswith(term)]
+    idx = [{"id": -n, "symbol": u, "name": None, "exchange": ex, "instrument_type": "IDX"}      # SENSEX: chart only (no BSE F&O here)
+           for n, (u, ex) in enumerate([*((u, "NSE") for u in INDEX_UNDERLYINGS), ("SENSEX", "BSE")], 1) if len(term) >= 3 and u.startswith(term)]
     # MCX commodities (traded through their futures)
     com = db.execute(select(Instrument.underlying).where(Instrument.exchange == "MCX", Instrument.instrument_type == "FUT",
                                                          Instrument.underlying.like(f"%{term}%")).distinct().limit(limit)).scalars().all()

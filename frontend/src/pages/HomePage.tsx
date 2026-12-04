@@ -98,7 +98,8 @@ function IndicesRow({ indices, error, loaded, selected, onSelect, linkToTrade }:
       {!loaded && [0, 1, 2].map((i) => <div key={i} className="skeleton shrink-0 w-[137px] h-[85px] lg:w-[210px] lg:h-[104px] rounded-card" />)}
       {indices.map((i) => (
         <IndexCard key={i.key} i={i} active={selected === i.key}
-                   to={linkToTrade && INDEX_TRADE[i.key] ? `/trade?symbol=${INDEX_TRADE[i.key]}&exchange=NSE` : undefined}
+                   to={!linkToTrade ? undefined : INDEX_TRADE[i.key] ? `/trade?symbol=${INDEX_TRADE[i.key]}&exchange=NSE`
+                     : !onSelect && i.key === "SENSEX" ? "/trade?symbol=SENSEX&exchange=BSE" : undefined}
                    onClick={onSelect ? () => onSelect(i.key) : undefined} />
       ))}
     </div>
@@ -107,15 +108,14 @@ function IndicesRow({ indices, error, loaded, selected, onSelect, linkToTrade }:
 
 /* ---------------------------------------------------------------- recently viewed */
 function RecentlyViewed() {
-  const recent = useMemo(() => readRecent().filter((r) => r.exchange === "NSE").slice(0, 6), []);
-  const [rows, setRows] = useState<Record<string, QuoteRow>>({});
-  useEffect(() => {
-    recent.forEach((r) => {
-      if (INDEX_TRADE[r.symbol] || Object.values(INDEX_TRADE).includes(r.symbol)) return;
-      api<QuoteRow>(`/api/market/quote/${r.symbol}?exchange=NSE`).then((q) => setRows((cur) => ({ ...cur, [r.symbol]: q }))).catch(() => {});
-    });
+  const recent = useMemo(() => readRecent().filter((r) => r.exchange === "NSE" || r.exchange === "BSE").slice(0, 6), []);
+  const [rows, setRows] = useState<QuoteRow[]>([]);
+  useEffect(() => {      // stocks and indices (NIFTY, SENSEX...) in one call
+    if (!recent.length) return;
+    const q = recent.map((r) => `${r.exchange}:${r.symbol}`).join(",");
+    api<{ items: QuoteRow[] }>(`/api/market/recent?items=${encodeURIComponent(q)}`).then((d) => setRows(d.items)).catch(() => {});
   }, [recent]);
-  const live = useLiveRows(Object.values(rows));
+  const live = useLiveRows(rows);
   if (!recent.length) return null;
   const by = Object.fromEntries(live.map((q) => [q.symbol, q]));
   return (

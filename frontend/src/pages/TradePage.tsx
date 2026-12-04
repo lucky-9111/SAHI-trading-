@@ -19,7 +19,9 @@ import { changeText, inr, pnlClass, price } from "../utils/format";
 import { useLiveRows, useLiveTick } from "../utils/liveSocket";
 import { displayName, pushRecent } from "../utils/names";
 
-const INDEX_NAMES = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"];
+const INDEX_NAMES = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"];
+// indices with no F&O here (no BSE derivatives): their page charts the index itself
+const NO_FNO_INDEX: Record<string, string> = { SENSEX: "BSE" };
 
 type Future = FutureRow;
 interface Fno {
@@ -187,8 +189,8 @@ export default function TradePage() {
   }
 
   // a stock charts itself; an index charts its spot index; a future (or a commodity) charts the contract
-  const chartSymbol = futureMode ? fut!.symbol : isStock && seg === "equity" ? symbol : fno?.chart_symbol ?? null;
-  const chartExchange = futureMode ? fut!.exchange ?? "NFO" : isStock && seg === "equity" ? exchange : fno?.chart_exchange ?? exchange;
+  const chartSymbol = futureMode ? fut!.symbol : isStock && seg === "equity" ? symbol : fno?.chart_symbol ?? (NO_FNO_INDEX[symbol ?? ""] ? symbol : null);
+  const chartExchange = futureMode ? fut!.exchange ?? "NFO" : isStock && seg === "equity" ? exchange : fno?.chart_exchange ?? NO_FNO_INDEX[symbol ?? ""] ?? exchange;
   // an index: price and day change from its snapshot (polled), the F&O spot until that arrives
   const idxNow = !isIndexU ? null : spotLive.fresh && spotLive.tick ? spotLive.tick.ltp : snap?.ltp ?? null;
   const idxPrev = snap?.prev_close ?? (fno?.spot_prev_close != null ? Number(fno.spot_prev_close) : null);
@@ -348,7 +350,7 @@ export default function TradePage() {
 
         {/* desktop order panel */}
         <div className="hidden lg:block lg:sticky lg:top-[96px]">
-          {contract ? panel("BUY", false) : <div className="card p-6 text-[14px] lg:text-[15px] text-muted">{seg === "options" ? "Pick a call or put from the option chain to place an order." : "An index is traded through its futures and options: choose one below the chart."}</div>}
+          {contract ? panel("BUY", false) : <div className="card p-6 text-[14px] lg:text-[15px] text-muted">{seg === "options" ? "Pick a call or put from the option chain to place an order." : NO_FNO_INDEX[symbol ?? ""] ? `${displayName(symbol)} futures and options are not available here.` : "An index is traded through its futures and options: choose one below the chart."}</div>}
         </div>
       </div>
 
@@ -365,7 +367,7 @@ export default function TradePage() {
                   onClick={() => nav(`/scalper?symbol=${encodeURIComponent(fno.underlying)}`)}>
             <span className="h-7 w-7 rounded-lg bg-[#7a1149] grid place-items-center"><Zap size={16} strokeWidth={2.2} color="#fff" /></span>Enter Options Scalper
           </button>
-        ) : <div className="col-span-2 text-center text-[14px] lg:text-[15px] text-muted py-3">{seg === "options" ? "Pick a strike from the option chain" : "Choose a future or option below"}</div>}
+        ) : <div className="col-span-2 text-center text-[14px] lg:text-[15px] text-muted py-3">{seg === "options" ? "Pick a strike from the option chain" : NO_FNO_INDEX[symbol ?? ""] ? `${displayName(symbol)} F&O is not available here` : "Choose a future or option below"}</div>}
       </div>
       {fno && (
         <FuturesSheet open={futuresOpen} onClose={() => setFuturesOpen(false)} underlying={isCommodity ? displayName(fno.underlying) : fno.underlying} futures={fno.futures}

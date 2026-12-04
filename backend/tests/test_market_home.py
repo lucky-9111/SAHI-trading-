@@ -215,3 +215,10 @@ def test_recent_mixes_stocks_and_indices_in_order(client, auth, feed, seeded):
     assert [(r["symbol"], r["kind"]) for r in d["items"]] == [("NIFTY", "index"), ("RELIANCE", "stock")]
     assert d["items"][0]["name"] == "NIFTY50" and Decimal(d["items"][0]["ltp"]) == Decimal("25884.5")
     assert d["items"][1]["name"] == "Reliance Industries"
+
+
+def test_sensex_is_searchable_and_listed_in_recent(client, auth, seeded):
+    hits = client.get("/api/instruments/search?q=sensex", headers=auth).json()
+    assert {"symbol": "SENSEX", "exchange": "BSE", "instrument_type": "IDX"}.items() <= hits[0].items()
+    rows = client.get("/api/market/recent?items=BSE:SENSEX,NSE:NIFTY", headers=auth).json()["items"]
+    assert [(r["symbol"], r["exchange"], r["kind"]) for r in rows] == [("SENSEX", "BSE", "index"), ("NIFTY", "NSE", "index")]
