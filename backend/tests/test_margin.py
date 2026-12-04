@@ -184,9 +184,12 @@ def chain(acct, nifty_span, monkeypatch):  # noqa: F811
     monkeypatch.setattr(pricing, "get_price", lambda inst, max_age=3.0: pricing.PriceQuote(price_of(inst), datetime.now(), True))
     monkeypatch.setattr(pricing, "execution_quote", lambda inst, at=None: pricing.ExecQuote(price_of(inst), market_status.now(), "test"))
 
-    def quotes(db, und, exp, contracts, fallback=None):
+    def quotes(db, und, exp, contracts, fallback=None, greeks_out=None):
         if state["fail"]:
             return {}, {}
+        if greeks_out is not None:          # SAHI's per-unit Greeks from the chain
+            for c in contracts:
+                greeks_out[(c.exchange, c.token)] = GREEKS.get(c.symbol[-7:], GREEKS["default"])
         return {(c.exchange, c.token): SimpleNamespace(ltp=state["prices"][c.symbol]) for c in contracts}, \
             {(c.exchange, c.token): 13.2 for c in contracts}
 
@@ -197,6 +200,10 @@ def chain(acct, nifty_span, monkeypatch):  # noqa: F811
     monkeypatch.setattr(margin, "live_spot", lambda db, code: SPOT)
     return state
 
+
+GREEKS = {"25700CE": {"delta": 0.52, "gamma": 0.0011, "theta": -16.5, "vega": 10.2},
+          "25700PE": {"delta": -0.48, "gamma": 0.0011, "theta": -16.5, "vega": 10.2},
+          "default": {"delta": -0.3, "gamma": 0.0009, "theta": -14.0, "vega": 9.0}}
 
 SAHI_BASKET = [{"symbol": "NIFTY08DEC2625700CE", "side": "SELL", "quantity": LOT},
                {"symbol": "NIFTY08DEC2625700PE", "side": "SELL", "quantity": LOT},
@@ -219,7 +226,11 @@ def test_basket_margin_endpoint(client, auth, acct, chain):  # noqa: F811
     assert D(m["charges"]) == sum(D(x["charges"]) for x in m["legs"])
     assert m["sufficient"] and m["shortfall"] == "0" and m["available_balance"] == "1000000.00"
     assert m["payoff"]["max_profit"] is not None and m["payoff"]["max_loss"] is None     # naked call: unlimited loss
-    assert 0 < m["payoff"]["pop"] < 100 and len(m["payoff"]["curve"]) == 41
+    assert 0 < m["payoff"]["pop"] < 100 and len(m["payoff"]["curve"]) >= 41
+    # the position's Greeks: SAHI's per-unit Greeks x signed quantity (sell CE, sell PE, buy PE, buy PE)
+    g = m["greeks"]
+    assert g["delta"] == round((-0.52 + 0.48 - 0.3 - 0.3) * LOT, 2) and g["theta"] == round((16.5 + 16.5 - 14 - 14) * LOT, 2)
+    assert g["vega"] == round((-10.2 - 10.2 + 9 + 9) * LOT, 2) and g["legs_without_iv"] == 0
 
 
 def test_basket_validation(client, auth, acct, chain):  # noqa: F811

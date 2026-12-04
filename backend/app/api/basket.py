@@ -58,9 +58,9 @@ def _instruments(db: Session, legs: list[LegIn]) -> list[Instrument]:
     return out
 
 
-def _prices(db: Session, insts: list[Instrument]) -> tuple[dict[int, Decimal], dict[int, float], list[str]]:
+def _prices(db: Session, insts: list[Instrument], greeks: dict[int, dict] | None = None) -> tuple[dict[int, Decimal], dict[int, float], list[str]]:
     """Live price (and implied volatility) of each contract: one option-chain call per (underlying, expiry), quotes for futures. A leg
-    without a live price uses the SPAN file's price and is reported in `notes`."""
+    without a live price uses the SPAN file's price and is reported in `notes`. `greeks` receives SAHI's per-unit Greeks of each option."""
     from app.api.derivatives import option_quotes
 
     prices: dict[int, Decimal] = {}
@@ -72,7 +72,12 @@ def _prices(db: Session, insts: list[Instrument]) -> tuple[dict[int, Decimal], d
             groups.setdefault((i.underlying, i.expiry), []).append(i)
     for (und, exp), group in groups.items():
         try:
-            quotes, iv = option_quotes(db, und, exp, group)
+            got: dict = {}
+            quotes, iv = option_quotes(db, und, exp, group, greeks_out=got)
+            if greeks is not None:
+                for i in group:
+                    if (i.exchange, i.token) in got:
+                        greeks[i.id] = got[(i.exchange, i.token)]
         except Exception as e:  # noqa: BLE001 (market data down: fall through to the SPAN price)
             log.warning("basket prices for %s %s unavailable: %s", und, exp, e)
             quotes, iv = {}, {}
@@ -124,7 +129,8 @@ def _spot(db: Session, code: str) -> float | None:
 
 def evaluate(db: Session, acc: TradingAccount, body: BasketIn) -> dict:
     insts = _instruments(db, body.legs)
-    prices, ivs, notes = _prices(db, insts)
+    sahi_greeks: dict[int, dict] = {}
+    prices, ivs, notes = _prices(db, insts, sahi_greeks)
     missing = [i.symbol for i in insts if i.id not in prices]
     legs = [margin.Leg(i, lg.side, lg.quantity, prices.get(i.id, Decimal(0)), body.product, ref=n)
             for n, (i, lg) in enumerate(zip(insts, body.legs))]
@@ -169,6 +175,7 @@ def evaluate(db: Session, acc: TradingAccount, body: BasketIn) -> dict:
     if len(codes) == 1 and spots.get(codes[0]):
         leg_ivs = [ivs[i.id] for i in insts if i.id in ivs]
         pay = margin.payoff(legs, spots[codes[0]], sum(leg_ivs) / len(leg_ivs) if leg_ivs else None)
+    greeks = _greeks(legs, ivs, spots, sahi_greeks) if pay is not None else None
     log.info("basket margin account=%s legs=%d source=%s required=%s benefit=%s", acc.id, len(legs), source, total, sum_ind - total)
     return {
         **base, "status": state, "source": source, "notes": notes + group_notes,
@@ -181,8 +188,46 @@ def evaluate(db: Session, acc: TradingAccount, body: BasketIn) -> dict:
         "span": s(q2(sum((g.span for g in groups), Decimal(0)))), "exposure": s(q2(sum((g.exposure for g in groups), Decimal(0)))),
         "premium": s(q2(sum((g.premium for g in groups), Decimal(0)))),
         "charges": s(total_charges), "margin_to_block": s(to_block), "funds_needed": s(need),
-        "shortfall": s(shortfall), "sufficient": shortfall == 0, "payoff": pay,
+        "shortfall": s(shortfall), "sufficient": shortfall == 0, "payoff": pay, "greeks": greeks,
     }
+
+
+def _greeks(legs: list[margin.Leg], ivs: dict[int, float], spots: dict[str, float | None], given: dict[int, dict]) -> dict | None:
+    """The basket's Greeks for the whole position (per-unit Greeks x signed quantity), as the SAHI app shows them: delta in underlying
+    units, theta in rupees per day, vega in rupees per volatility point. Each option uses SAHI's own Greeks from the option chain; one
+    without them falls back to Black-Scholes at its implied volatility (to 15:30 IST on expiry day); one without an IV either is left
+    out (and counted), never priced at an invented volatility. Futures add delta 1 per unit."""
+    from app.analytics import options_math as bs
+    from app.analytics.payoff import DIV, RATE
+
+    now = datetime.now(timezone.utc)
+    g = {"delta": 0.0, "theta": 0.0, "gamma": 0.0, "vega": 0.0}
+    skipped = 0
+    for lg in legs:
+        i = lg.inst
+        sp = spots.get(i.underlying or i.symbol)
+        if not sp or i.expiry is None:
+            skipped += 1
+            continue
+        if i.instrument_type == "FUT":
+            g["delta"] += lg.sign * lg.qty
+            continue
+        one = given.get(i.id)
+        if one and all(isinstance(one.get(k), (int, float)) for k in g):
+            for k in g:
+                g[k] += float(one[k]) * lg.qty * lg.sign
+            continue
+        iv = ivs.get(i.id)
+        if not iv:
+            skipped += 1
+            continue
+        close = datetime(i.expiry.year, i.expiry.month, i.expiry.day, 10, 0, tzinfo=timezone.utc)    # 15:30 IST
+        t = max((close - now).total_seconds(), 60.0) / (365 * 86400)
+        one = bs.greeks(float(sp), float(i.strike or 0), t, RATE, DIV, iv / 100.0, i.option_type == "CE")
+        for k in g:
+            g[k] += one[k] * lg.qty * lg.sign
+    return {"delta": round(g["delta"], 2), "theta": round(g["theta"], 2), "gamma": round(g["gamma"], 4), "vega": round(g["vega"], 2),
+            "legs_without_iv": skipped}
 
 
 @router.post("/margin")

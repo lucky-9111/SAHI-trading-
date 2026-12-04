@@ -373,10 +373,10 @@ def payoff(legs: list[Leg], spot: float, iv_pct: float | None, now: datetime | N
         if pnl((prev_s + s) / 2) > 0:
             prob += c - prev_c
         prev_s, prev_c = s, c
-    span_lo, span_hi = spot * math.exp(-3 * sd), spot * math.exp(3 * sd)
-    if strikes:
-        span_lo, span_hi = min(span_lo, strikes[0] * 0.99), max(span_hi, strikes[-1] * 1.01)
-    curve = [[round(span_lo + (span_hi - span_lo) * i / 40, 2), round(pnl(span_lo + (span_hi - span_lo) * i / 40), 2)] for i in range(41)]
+    # the chart window, as the SAHI app draws it: the spot +/- 3%, with every strike's kink as an exact point
+    span_lo, span_hi = spot * 0.97, spot * 1.03
+    xs = sorted({*(span_lo + (span_hi - span_lo) * i / 40 for i in range(41)), *(k for k in strikes if span_lo < k < span_hi)})
+    curve = [[round(x, 2), round(pnl(x), 2)] for x in xs]
     return {"max_profit": None if max_profit is None else round(max_profit, 2),
             "max_loss": None if max_loss is None else round(-min(max_loss, 0.0), 2),
             "breakevens": [round(b, 2) for b in breakevens if b > 0], "pop": round(prob * 100, 1), "expiry": exp.isoformat(),

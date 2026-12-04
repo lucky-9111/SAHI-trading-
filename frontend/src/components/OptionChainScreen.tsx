@@ -1,12 +1,13 @@
 /** The option chain screen (Option Chain tile): calls | strike | puts with OI (K), LTP, OI bars, the spot line, OI resistance / support,
  *  a calls-only / puts-only view, expiry menu, settings, and a basket to place several legs together. */
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChartLine, FlipVertical2, Settings, ShoppingBasket, X, Zap } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, FlipVertical2, Settings, ShoppingBasket, X, Zap } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../services/api";
 import { pnlClass } from "../utils/format";
 import { useLiveRows } from "../utils/liveSocket";
+import { useMarketStatus } from "../utils/marketStatus";
 import BasketPanel, { type BasketItem, type StrikeRow, expiryLabel } from "./BasketPanel";
 import OptionsAnalyticsSheet from "./OptionsAnalyticsSheet";
 import { Segmented, Sheet, Switch } from "./ui";
@@ -41,13 +42,20 @@ function loadPrefs(): Prefs {
   try { return { strikes: 0, showPct: true, ...JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") }; } catch { return { strikes: 0, showPct: true }; }
 }
 
-/** Basket switch: a dark knob with the basket icon; on = SAHI maroon track, white knob on the right. */
+/** SAHI's chart mark next to the name: an axis with a rising curved arrow. */
+const ChartMark = () => (
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 3.5v14.5a2 2 0 0 0 2 2h15" /><path d="M8.5 15.5c5 0 9-2.6 9.8-8.2" /><path d="M15.4 9.4l2.9-2.6 2.5 3" />
+  </svg>
+);
+
+/** Basket switch (39 x 24): a dark knob with the basket icon; on = SAHI maroon (#65043a) track, white knob on the right. */
 function BasketSwitch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return (
     <button role="switch" aria-checked={on} aria-label="Basket" onClick={() => onChange(!on)}
-            className={`relative h-[26px] w-[40px] rounded-full border-[1.5px] transition-colors ${on ? "bg-[#7a1149] border-[#7a1149]" : "bg-transparent border-ink"}`}>
-      <span className={`absolute top-[2px] h-[19px] w-[19px] rounded-full grid place-items-center transition-all duration-200 ${on ? "left-[17px] bg-white" : "left-[2px] bg-[#333]"}`}>
-        <ShoppingBasket size={11} strokeWidth={2.4} color={on ? "#7a1149" : "#fff"} />
+            className={`relative h-[24px] w-[39px] rounded-full border-[1.5px] transition-colors ${on ? "bg-[#65043a] border-[#65043a]" : "bg-transparent border-ink"}`}>
+      <span className={`absolute top-[0.5px] h-[20px] w-[20px] rounded-full grid place-items-center transition-all duration-200 ${on ? "left-[15.5px] bg-white" : "left-[0.5px] bg-[#333]"}`}>
+        <ShoppingBasket size={11} strokeWidth={2.4} color={on ? "#65043a" : "#fff"} />
       </span>
     </button>
   );
@@ -64,6 +72,7 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
 }) {
   const nav = useNavigate();
   const { accountId } = useAuth();
+  const session = useMarketStatus(venue === "BSE" ? "BFO" : "NFO");     // the red "live" dot on Options analytics shows only while F&O trades
   const [expiry, setExpiry] = useState(expiries[0] ?? "");
   const [chain, setChain] = useState<Chain | null>(null);
   const [error, setError] = useState("");
@@ -74,7 +83,6 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
   const setPref = (p: Partial<Prefs>) => setPrefs((o) => { const n = { ...o, ...p }; try { localStorage.setItem(PREFS_KEY, JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const [basketOn, setBasketOn] = useState(false);
   const [basket, setBasket] = useState<BasketItem[]>([]);
-  const [product, setProduct] = useState<"INTRADAY" | "NRML">("NRML");
   const [picked, setPicked] = useState<PickedLeg | null>(null);
   const [analytics, setAnalytics] = useState(false);
   useEffect(() => {
@@ -196,10 +204,8 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
     const cells = cols === "both" && side === "left" ? [oi, ltp] : [ltp, oi];
     return (
       <button disabled={!l} onClick={() => l && pick(l, strike, kind)}
-              className={`relative ${cols === "both" ? "col-span-2" : "col-span-2"} grid grid-cols-2 h-full text-center transition-colors active:bg-soft disabled:active:bg-transparent ${bk ? (bk.side === "BUY" ? "bg-buybg" : "bg-sellbg") : "enabled:hover:bg-soft"}`}>
+              className={`relative ${cols === "both" ? "col-span-2" : "col-span-2"} grid grid-cols-2 h-full text-center transition-colors active:bg-soft disabled:active:bg-transparent ${bk ? (bk.side === "BUY" ? "bg-[#d8ffec]" : "bg-[#fde5e5]") : "enabled:hover:bg-soft"}`}>
         {cells}
-        {bk && <span className={`absolute top-1.5 ${side === "left" ? "left-1.5" : "right-1.5"} h-[18px] min-w-[18px] px-1 rounded-[5px] text-[11px] font-medium text-white grid place-items-center ${bk.side === "BUY" ? "bg-buy" : "bg-sell"}`}>
-          {bk.side === "BUY" ? "B" : "S"}{bk.lots > 1 ? bk.lots : ""}</span>}
       </button>
     );
   };
@@ -227,14 +233,14 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
   return (
     <div className="h-[100dvh] lg:h-[calc(100dvh-120px)] flex flex-col bg-[#e8e8e8] lg:bg-transparent">
       {/* header */}
-      <div className="shrink-0 bg-[#e8e8e8] lg:bg-transparent flex items-center gap-1 px-3 lg:px-0 h-[64px]">
+      <div className="shrink-0 bg-[#e8e8e8] lg:bg-transparent flex items-center gap-1 px-3 lg:px-0 h-[66px] lg:h-[64px]">
         <button aria-label="Back" className="h-10 w-10 grid place-items-center rounded-full active:bg-black/5 lg:hidden" onClick={() => (history.length > 1 ? nav(-1) : onChart())}>
           <ChevronLeft size={28} strokeWidth={1.8} />
         </button>
         <div className="flex-1 min-w-0 overflow-hidden">
           <div className="flex items-center gap-2">
             <button onClick={onSearch} className="text-[16px] lg:text-[22px] underline underline-offset-2 lg:underline-offset-4 decoration-1 truncate">{title}</button>
-            <button aria-label="Chart" onClick={onChart} className="h-7 w-7 grid place-items-center -my-1 rounded-full transition-colors hover:bg-black/5"><ChartLine size={19} strokeWidth={1.8} /></button>
+            <button aria-label="Chart" onClick={onChart} className="h-7 w-7 grid place-items-center -my-1 rounded-full transition-colors hover:bg-black/5"><ChartMark /></button>
           </div>
           <div className="flex items-baseline gap-1.5 whitespace-nowrap">
             <span className="text-[15.5px] lg:text-[19px] font-medium">{spotNow != null ? spotNow.toFixed(2) : "—"}</span>
@@ -249,9 +255,9 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
       </div>
 
       {/* Options analytics · Options Scalper */}
-      <div className="shrink-0 flex items-center justify-between gap-2 px-3 lg:px-0 pt-1 pb-2">
+      <div className="shrink-0 flex items-center justify-between gap-2 px-3 lg:px-0 pt-[10px] lg:pt-1 pb-2">
         <button onClick={() => setAnalytics(true)} className="shrink-0 whitespace-nowrap h-[33px] px-4 rounded-full bg-white flex items-center gap-2.5 text-[12.5px] lg:text-[16px] press lg:border lg:border-line lg:hover:border-[#cfcfcf]">
-          <span className="h-[9px] w-[9px] rounded-full bg-[#d93636]" /> Options analytics
+          {session?.is_open && <span className="h-[9px] w-[9px] rounded-full bg-[#d93636]" />} Options analytics
         </button>
         <button onClick={onScalper} className="shrink-0 whitespace-nowrap h-[33px] px-3.5 rounded-full bg-white flex items-center gap-2 text-[12.5px] lg:text-[16px] press lg:border lg:border-line lg:hover:border-[#cfcfcf]">
           <span className="h-[20px] w-[20px] rounded-[5px] grid place-items-center bg-[#7a1149]"><Zap size={12} strokeWidth={2.4} color="#fff" /></span> Options Scalper
@@ -260,7 +266,7 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
 
       {/* the chain */}
       <div className="flex-1 min-h-0 flex flex-col mx-1 lg:mx-0 bg-white rounded-t-[20px] lg:rounded-[20px] lg:border lg:border-line overflow-hidden">
-        <div className="shrink-0 relative flex items-center justify-between gap-2 px-4 h-[54px]">
+        <div className="shrink-0 relative flex items-center justify-between gap-2 px-4 h-[42.5px] lg:h-[54px]">
           {both ? (
             <>
               <button onClick={() => setMode("call")} className="h-[27px] pl-1.5 pr-3 rounded-full border border-line flex items-center gap-1 text-[11.5px] lg:text-[14px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
@@ -292,7 +298,7 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
           {menu && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setMenu(false)} />
-              <div className={`absolute top-[46px] z-50 w-[192px] rounded-[18px] bg-white shadow-float p-1.5 animate-fade ${both ? "left-1/2 -translate-x-[38%]" : "left-4"}`}>
+              <div className={`absolute top-[38px] lg:top-[46px] z-50 w-[192px] rounded-[18px] bg-white shadow-float p-1.5 animate-fade ${both ? "left-1/2 -translate-x-[38%]" : "left-4"}`}>
                 {expiries.map((e) => (
                   <button key={e} onClick={() => { setExpiry(e); setMenu(false); }}
                           className={`w-full h-[37px] px-3 rounded-[12px] flex items-center justify-between text-[16px] ${e === expiry ? "bg-[#ececec]" : "hover:bg-soft active:bg-soft"}`}>
@@ -313,7 +319,7 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
           <span className="grid place-items-center">LTP</span><span className="grid place-items-center">OI (K)</span>
         </div>
 
-        <div ref={boxRef} className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${basket.length ? "pb-[300px] lg:pb-0" : basketOn ? "pb-28 lg:pb-0" : ""}`}>
+        <div ref={boxRef} className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${basket.length ? "pb-[262px] lg:pb-0" : basketOn ? "pb-[66px] lg:pb-0" : ""}`}>
         {error && <div className="px-4 py-6 text-[14px] text-down" role="alert">{error}</div>}
         {!chain && !error && <div className="p-4 space-y-3">{Array.from({ length: 8 }, (_, i) => <div key={i} className="skeleton h-10" />)}</div>}
 
@@ -343,14 +349,14 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
 
       {/* basket: hint while empty, then the SAHI-style panel */}
       {basketOn && basket.length === 0 && (
-        <div className="fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] z-30 rounded-[18px] bg-[#101010] text-white px-4 py-3 shadow-float lg:static lg:inset-auto lg:mt-3">
-          <div className="text-[14px] font-medium">Tap any option contract to add to basket</div>
-          <div className="text-[12.5px] text-white/70 mt-0.5">Tap to toggle: Buy → Sell → Unselect</div>
+        <div className="fixed inset-x-0 bottom-0 z-30 rounded-t-[20px] bg-white pt-[8px] pb-[calc(11px+env(safe-area-inset-bottom))] text-center shadow-[0_-4px_18px_rgba(0,0,0,0.07)] lg:static lg:mt-3 lg:rounded-[20px] lg:border lg:border-line lg:shadow-none">
+          <div className="text-[13.5px] leading-[21px] text-[#555555]">Tap any option contract to add to basket</div>
+          <div className="mt-[4px] text-[14px] leading-[21px] text-ink">Tap to toggle:&nbsp; <span className="text-[#138258]">Buy</span> → <span className="text-[#a3383e]">Sell</span> → Unselect</div>
         </div>
       )}
       {basketOn && (
         <BasketPanel accountId={accountId} title={title} items={basket} setItems={setBasket} expiries={expiries} rowsFor={rowsFor}
-                     ltpOf={(c) => live.get(c.symbol)?.ltp ?? c.ltp} product={product} setProduct={setProduct} />
+                     ltpOf={(c) => live.get(c.symbol)?.ltp ?? c.ltp} />
       )}
 
       <OptionsAnalyticsSheet open={analytics} onClose={() => setAnalytics(false)} underlying={underlying} expiry={expiry} />

@@ -75,10 +75,11 @@ def underlying_spec(db: Session, underlying: str) -> tuple[str, str] | None:
 
 
 def option_quotes(db: Session, underlying: str, expiry: date, contracts: list[Instrument],
-                  fallback: list[Instrument] | None = None) -> tuple[dict, dict]:
+                  fallback: list[Instrument] | None = None, greeks_out: dict | None = None) -> tuple[dict, dict]:
     """(quotes, implied volatilities) of these option contracts, keyed (exchange, token). One call to SAHI's option chain gives every
     leg's price, OI, previous OI and IV; per-contract quotes (no IV) are the fallback when the chain is unavailable, for `fallback`
-    (default: all the contracts) since each 100 of them costs a rate-limited quotes call. The IV dict is empty only on that fallback."""
+    (default: all the contracts) since each 100 of them costs a rate-limited quotes call. The IV dict is empty only on that fallback.
+    `greeks_out`, when given, receives SAHI's per-unit Greeks of each contract ({"delta", "gamma", "theta", "vega"}) from the chain."""
     spec = underlying_spec(db, underlying)
     if spec is not None:
         try:
@@ -94,6 +95,8 @@ def option_quotes(db: Session, underlying: str, expiry: date, contracts: list[In
                     quotes[(c.exchange, c.token)] = pricing.quote_from_row(c.exchange, c.token, leg)
                     iv = leg.get("implied_volatility")
                     ivs[(c.exchange, c.token)] = round(float(iv), 2) if iv else None
+                    if greeks_out is not None and isinstance(leg.get("greeks"), dict):
+                        greeks_out[(c.exchange, c.token)] = leg["greeks"]
             if quotes:
                 return quotes, ivs
         except ProviderError:
