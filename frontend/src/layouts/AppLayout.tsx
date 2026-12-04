@@ -151,7 +151,8 @@ export default function AppLayout() {
       <DesktopChrome />
       <div className="lg:pt-[76px]"><TopBanners /></div>
       <main className={`lg:pl-[248px] ${immersive ? "pb-0" : "pb-[calc(62px+env(safe-area-inset-bottom))]"} lg:pb-10`}>
-        {!immersive && <MarketBar />}
+        {/* the home page starts with its own header (logo, search, funds, profile) like the SAHI app: no bell bar above it */}
+        {!immersive && pathname !== "/" && <MarketBar />}
         <div key={pathname} className="lg:max-w-[1120px] lg:mx-auto lg:px-8 lg:py-6 animate-fade">
           <Outlet />
         </div>
