@@ -147,3 +147,46 @@ def test_quotes_survive_a_dropped_broker_call(monkeypatch):
     pricing._qcache[("NSE", "2885")] = (_t.time() - 120, q)
     with pytest.raises(pricing.PriceUnavailable):
         pricing.get_quotes([("NSE", "2885")])
+
+
+def test_watchlist_default_name_and_company_names(client, auth, feed, seeded):
+    lists = client.get("/api/watchlists", headers=auth).json()
+    assert lists[0]["name"] == "My Stocks"                     # the SAHI app's first list
+    client.post(f"/api/watchlists/{lists[0]['id']}/items", json={"symbol": "RELIANCE"}, headers=auth)
+    item = client.get("/api/watchlists", headers=auth).json()[0]["items"][0]
+    assert item["name"] == "Reliance Industries"
+
+
+def test_old_default_list_is_renamed(client, auth, seeded):
+    from app.models import Watchlist
+    client.get("/api/watchlists", headers=auth)
+    with SessionLocal() as db:
+        w = db.query(Watchlist).first()
+        w.name = "My Watchlist"
+        db.commit()
+    assert [x["name"] for x in client.get("/api/watchlists", headers=auth).json()] == ["My Stocks"]
+
+
+def test_scanner_orders_gainers_losers_and_active():
+    from app.api.market import scan
+    rows = [{"symbol": s, "ltp": str(ltp), "pct": None if p is None else str(p), "volume": v} for s, ltp, p, v in
+            [("A", 100, 2.5, 10), ("B", 50, -1.2, 1000), ("C", 10, 0.4, 5), ("D", 20, -3.0, 1), ("E", 30, None, 9)]]
+    assert [r["symbol"] for r in scan(rows, "gainers")] == ["A", "C"]
+    assert [r["symbol"] for r in scan(rows, "losers")] == ["D", "B"]
+    assert [r["symbol"] for r in scan(rows, "active")] == ["B", "A", "C", "D"]
+
+
+def test_scanner_endpoint(client, auth, feed, seeded):
+    d = client.get("/api/market/scanner/gainers?universe=nifty50", headers=auth).json()
+    assert [r["symbol"] for r in d["items"]] == ["TCS", "RELIANCE"]          # TCS +4.9 %, RELIANCE +1.6 %
+    assert d["items"][1]["name"] == "Reliance Industries"
+    assert client.get("/api/market/scanner/losers", headers=auth).json()["items"] == []
+    assert client.get("/api/market/scanner/nope", headers=auth).status_code == 404
+    assert client.get("/api/market/scanner/gainers?universe=nope", headers=auth).status_code == 404
+
+
+def test_recent_mixes_stocks_and_indices_in_order(client, auth, feed, seeded):
+    d = client.get("/api/market/recent?items=NSE:NIFTY,NSE:RELIANCE,NSE:NOPE", headers=auth).json()
+    assert [(r["symbol"], r["kind"]) for r in d["items"]] == [("NIFTY", "index"), ("RELIANCE", "stock")]
+    assert d["items"][0]["name"] == "NIFTY50" and Decimal(d["items"][0]["ltp"]) == Decimal("25884.5")
+    assert d["items"][1]["name"] == "Reliance Industries"

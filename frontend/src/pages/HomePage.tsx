@@ -368,7 +368,7 @@ export default function HomePage() {
         {tab === "etfs" && <EtfsTab />}
       </div>
       {/* the reference app's peach strip above the bottom bar */}
-      <div className="lg:hidden fixed inset-x-0 bottom-[calc(62px+env(safe-area-inset-bottom))] z-30 bg-peach px-4 py-[7px] text-[13px] text-ink truncate">
+      <div className="lg:hidden fixed inset-x-0 bottom-[calc(66px+env(safe-area-inset-bottom))] z-30 bg-peach px-4 py-[7px] text-[13px] text-ink truncate">
         You are on <b className="font-semibold">SAHI Paper Trading</b> · virtual money only
       </div>
       <div className="lg:hidden h-12" />

@@ -55,7 +55,9 @@ def stock_rows(db: Session, symbols: list[str]) -> list[dict]:
     rows = []
     for i in ordered:
         q = quotes.get((i.exchange, i.token))
+        info = sectors.info(i.symbol)
         rows.append({"symbol": i.symbol, "exchange": i.exchange, "token": i.token, "instrument_id": i.id,
+                     "name": info[0] if info else None,
                      **(quote_dict(q) if q else {"ltp": None, "prev_close": None, "change": None, "pct": None,
                                                   "volume": None})})
     return rows
@@ -287,6 +289,81 @@ def market_list(name: str, _: User = Depends(current_user), db: Session = Depend
     if name not in LISTS:
         raise HTTPException(404, "Unknown list")
     return {"name": name, "items": stock_rows(db, LISTS[name]), "market_open": pricing.is_market_open()}
+
+
+# Stock scanners (Watchlist > Stock Scanners). NIFTY 50 as listed in 2026 (TATAMOTORS / TMPV: whichever the scrip master has);
+# "top200" is every larger stock this app knows the company name of (sectors.STOCKS).
+NIFTY50 = ["ADANIENT", "ADANIPORTS", "APOLLOHOSP", "ASIANPAINT", "AXISBANK", "BAJAJ-AUTO", "BAJFINANCE", "BAJAJFINSV", "BEL",
+           "BHARTIARTL", "CIPLA", "COALINDIA", "DRREDDY", "EICHERMOT", "ETERNAL", "GRASIM", "HCLTECH", "HDFCBANK", "HDFCLIFE",
+           "HINDALCO", "HINDUNILVR", "ICICIBANK", "INDIGO", "INFY", "ITC", "JIOFIN", "JSWSTEEL", "KOTAKBANK", "LT", "M&M", "MARUTI",
+           "MAXHEALTH", "NESTLEIND", "NTPC", "ONGC", "POWERGRID", "RELIANCE", "SBILIFE", "SBIN", "SHRIRAMFIN", "SUNPHARMA",
+           "TATACONSUM", "TMPV", "TATAMOTORS", "TATASTEEL", "TCS", "TECHM", "TITAN", "TRENT", "ULTRACEMCO", "WIPRO"]
+SCAN_UNIVERSES = {"nifty50": NIFTY50, "top200": list(sectors.STOCKS)}
+SCAN_TTL = 20.0
+SCAN_LIMIT = 25
+_scan_cache: dict[str, tuple[float, list[dict]]] = {}
+
+
+def scan(rows: list[dict], kind: str) -> list[dict]:
+    """gainers: up the most today; losers: down the most; active: the most traded value (volume x price)."""
+    priced = [r for r in rows if r["pct"] is not None and r["ltp"] is not None]
+    if kind == "gainers":
+        out = sorted((r for r in priced if float(r["pct"]) > 0), key=lambda r: -float(r["pct"]))
+    elif kind == "losers":
+        out = sorted((r for r in priced if float(r["pct"]) < 0), key=lambda r: float(r["pct"]))
+    else:
+        out = sorted((r for r in priced if r["volume"]), key=lambda r: -(r["volume"] * float(r["ltp"])))
+    return out[:SCAN_LIMIT]
+
+
+@router.get("/scanner/{kind}")
+def scanner(kind: str, universe: str = "nifty50", _: User = Depends(current_user), db: Session = Depends(get_db)):
+    if kind not in ("gainers", "losers", "active"):
+        raise HTTPException(404, "Unknown scanner")
+    if universe not in SCAN_UNIVERSES:
+        raise HTTPException(404, "Unknown universe")
+    hit = _scan_cache.get(universe)
+    if hit and time.time() - hit[0] <= SCAN_TTL:
+        rows = hit[1]
+    else:
+        rows = stock_rows(db, SCAN_UNIVERSES[universe])
+        _scan_cache[universe] = (time.time(), rows)
+    return {"kind": kind, "universe": universe, "items": scan(rows, kind), "market_open": pricing.is_market_open()}
+
+
+@router.get("/recent")
+def recent(items: str = Query(..., max_length=2000, description="comma separated EXCHANGE:SYMBOL, newest first"),
+           _: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Rows for the Recently viewed list: stocks, indices (NIFTY, SENSEX...) and the nearest future of a commodity, in the order asked."""
+    asked: list[tuple[str, str]] = []
+    for part in items.split(",")[:20]:
+        ex, _sep, sym = part.strip().partition(":")
+        if ex and sym:
+            asked.append((ex.upper(), sym.upper()))
+    plan: list[tuple[dict, tuple[str, str]]] = []      # (row without quote, (feed exchange, token))
+    for ex, sym in asked:
+        key = TRADE_INDEX.get(sym, sym)
+        if key in INDEX_BY_KEY:
+            name, iex, tok = INDEX_BY_KEY[key]
+            plan.append(({"symbol": sym, "exchange": iex, "token": tok, "instrument_id": -int(tok), "name": key, "kind": "index"}, (iex, tok)))
+        elif ex in ("MCX", "NFO", "BFO"):
+            fut = _nearest_futures(db, [sym], ex)
+            if fut:
+                f = fut[0][1]
+                plan.append(({"symbol": sym, "exchange": ex, "token": f.token, "instrument_id": f.id, "name": None, "kind": "future",
+                              "contract": f.symbol, "expiry": f.expiry.isoformat() if f.expiry else None}, (f.exchange, f.token)))
+        else:
+            inst = db.scalar(select(Instrument).where(Instrument.exchange == ex, Instrument.symbol == sym, Instrument.instrument_type == "EQ"))
+            if inst:
+                info = sectors.info(inst.symbol)
+                plan.append(({"symbol": inst.symbol, "exchange": inst.exchange, "token": inst.token, "instrument_id": inst.id,
+                              "name": info[0] if info else None, "kind": "stock"}, (inst.exchange, inst.token)))
+    try:
+        quotes = pricing.get_quotes([spec for _, spec in plan]) if plan else {}
+    except pricing.PriceUnavailable:
+        quotes = {}
+    empty = {"ltp": None, "prev_close": None, "change": None, "pct": None, "volume": None}
+    return {"items": [{**row, **(quote_dict(quotes[spec]) if spec in quotes else empty)} for row, spec in plan]}
 
 
 @router.get("/candles")

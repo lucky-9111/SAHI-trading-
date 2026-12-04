@@ -38,13 +38,14 @@ function BottomNav() {
   const { pathname } = useLocation();
   return (
     <nav className="lg:hidden fixed inset-x-0 bottom-0 z-40 bg-panel border-t border-line pb-safe">
-      <div className="grid grid-cols-5 h-[62px]">
+      {/* 66 px like the SAHI app (65 + the hairline): 26 px icons 12.75 px from the top, the label 5 px under them */}
+      <div className="grid grid-cols-5 h-[65px]">
         {TABS.map(({ path, label, Icon }) => {
           const active = path === "/" ? pathname === "/" : pathname.startsWith(path);
           return (
-            <Link key={path} to={path} className="flex flex-col items-center justify-center gap-[3px] press">
-              <Icon active={active} width={23} height={23} className={active ? "text-ink" : "text-[#555] dark:text-[#a3a3a3]"} />
-              <span className={`text-[12.5px] leading-tight ${active ? "text-ink font-semibold" : "text-[#555] dark:text-[#a3a3a3]"}`}>{label}</span>
+            <Link key={path} to={path} className="flex flex-col items-center justify-start pt-[12.75px] gap-[5px] press">
+              <Icon active={active} width={26} height={26} className={active ? "text-ink" : "text-[#555] dark:text-[#a3a3a3]"} />
+              <span className={`text-[12.5px] leading-[16px] ${active ? "text-ink font-semibold" : "text-[#555] dark:text-[#a3a3a3]"}`}>{label}</span>
             </Link>
           );
         })}
@@ -149,7 +150,7 @@ export default function AppLayout() {
     <div className="min-h-full bg-panel">
       <DesktopChrome />
       <div className="lg:pt-[76px]"><TopBanners /></div>
-      <main className={`lg:pl-[248px] ${immersive ? "pb-0" : "pb-[calc(62px+env(safe-area-inset-bottom))]"} lg:pb-10`}>
+      <main className={`lg:pl-[248px] ${immersive ? "pb-0" : "pb-[calc(66px+env(safe-area-inset-bottom))]"} lg:pb-10`}>
         <div key={pathname} className="lg:max-w-[1120px] lg:mx-auto lg:px-8 lg:py-6 animate-fade">
           <Outlet />
         </div>

@@ -8,6 +8,7 @@ from app.api.deps import current_user
 from app.api.market import quote_dict
 from app.database.session import get_db
 from app.models import User, Watchlist, WatchlistStock
+from app.market_data import sectors
 from app.models.market import Instrument
 from app.trading import pricing
 
@@ -30,6 +31,15 @@ def _own(db: Session, user: User, wid: int) -> Watchlist:
     return w
 
 
+DEFAULT_NAME = "My Stocks"   # the SAHI app's first list
+OLD_DEFAULT = "My Watchlist"
+
+
+def _short(symbol: str) -> str | None:
+    i = sectors.info(symbol)
+    return i[0] if i else None
+
+
 def _render(db: Session, lists: list[Watchlist]) -> list[dict]:
     items = {}
     for w in lists:
@@ -45,7 +55,7 @@ def _render(db: Session, lists: list[Watchlist]) -> list[dict]:
             prices_ok = False
     empty = {"ltp": None, "prev_close": None, "change": None, "pct": None, "volume": None}
     return [{"id": w.id, "name": w.name, "prices_available": prices_ok,
-             "items": [{"instrument_id": i.id, "symbol": i.symbol, "exchange": i.exchange, "token": i.token,
+             "items": [{"instrument_id": i.id, "symbol": i.symbol, "exchange": i.exchange, "token": i.token, "name": _short(i.symbol),
                         **(quote_dict(quotes[(i.exchange, i.token)]) if (i.exchange, i.token) in quotes else empty)}
                        for i in items[w.id]]} for w in lists]
 
@@ -54,9 +64,14 @@ def _render(db: Session, lists: list[Watchlist]) -> list[dict]:
 def list_watchlists(user: User = Depends(current_user), db: Session = Depends(get_db)):
     lists = db.scalars(select(Watchlist).where(Watchlist.user_id == user.id).order_by(Watchlist.id)).all()
     if not lists:  # first visit: give the user one empty list to start with
-        db.add(Watchlist(user_id=user.id, name="My Watchlist"))
+        db.add(Watchlist(user_id=user.id, name=DEFAULT_NAME))
         db.commit()
         lists = db.scalars(select(Watchlist).where(Watchlist.user_id == user.id)).all()
+    # the list this app used to create on its own was "My Watchlist": give it the SAHI app's name
+    old = [w for w in lists if w.name == OLD_DEFAULT]
+    if old and not any(w.name == DEFAULT_NAME for w in lists):
+        old[0].name = DEFAULT_NAME
+        db.commit()
     return _render(db, list(lists))
 
 

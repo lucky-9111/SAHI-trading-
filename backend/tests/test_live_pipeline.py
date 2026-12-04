@@ -576,8 +576,8 @@ def test_payloads_carry_the_token_the_screens_need_for_live_prices(client, world
     from app.market_data import instrument_master as im
     with SessionLocal() as db:
         from tests.test_instruments import sahi_row
-        im.sync_mcx(db, [sahi_row(495213, "GOLD04DEC26", segment="MCX", instrument_type="FUTBLN", series="", underlying_symbol="GOLD",
-                                  expiry_date="04-12-2026", lot_size="1", price_multiplier="100", tick_size="1.00")], today=dt.date(2026, 11, 27))
+        im.sync_mcx(db, [sahi_row(495213, "GOLD04DEC27", segment="MCX", instrument_type="FUTBLN", series="", underlying_symbol="GOLD",
+                                  expiry_date="04-12-2027", lot_size="1", price_multiplier="100", tick_size="1.00")], today=dt.date(2026, 11, 27))
     item = client.get("/api/market/commodities", headers=h).json()["items"][0]
     assert item["token"] == "495213" and item["feed_exchange"] == "MCX" and item["exchange"] == "MCX"
     fno = client.get("/api/market/fno", headers=h).json()

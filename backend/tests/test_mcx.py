@@ -16,7 +16,7 @@ def _mcx(id, und, expiry, lot, mult, itype="FUTBLN", tick="1.00"):
 # SAHI scrip master rows: a lot is converted to price units with the price multiplier (GOLD 1 x 100, GOLDM 100 x 0.1)
 ROWS = [
     _mcx(575691, "GOLD", "04-06-2027", "1", "100"),
-    _mcx(575011, "GOLDM", "04-12-2026", "100", "0.1"),
+    _mcx(575011, "GOLDM", "04-12-2027", "100", "0.1"),
     _mcx(584774, "CRUDEOIL", "21-06-2027", "100", "1", itype="FUTENR"),
     _mcx(1, "KAPAS", "30-11-2026", "4", "1", itype="FUTAGR"),     # not an underlying we list
     _mcx(2, "ZINC", "30-10-2025", "5", "1000", itype="FUTBAS"),   # expired
