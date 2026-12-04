@@ -24,6 +24,8 @@ interface BasketLeg { leg: PickedLeg; side: "BUY" | "SELL"; lots: number }
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const expiryText = (iso: string) => { const [, m, d] = iso.split("-").map(Number); return `${d} ${MON[m - 1]}`; };
 const strikeText = (s: string) => { const n = Number(s); return Number.isInteger(n) ? String(n) : n.toFixed(2); };
+/** the strike column: Indian digit grouping like the SAHI app (83,600 · 1,02,500) */
+const strikeCell = (s: string) => { const n = Number(s); return n.toLocaleString("en-IN", { maximumFractionDigits: 2 }); };
 const ltpText = (v: string | null) => (v == null ? "—" : Number(v).toFixed(2));
 const pctText = (v: number | string | null | undefined) => (v == null || v === "" ? "—" : `${Math.round(Number(v))}%`);
 const pctCls = (v: number | string | null | undefined) => (v == null ? "text-muted" : Number(v) < 0 ? "text-down" : "text-up");
@@ -125,6 +127,18 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
   const band = ai < 0 ? rows : rows.slice(Math.max(0, ai - 2), ai + 3);
   const resistance = band.reduce<Row | null>((b, r) => ((r.ce?.oi ?? 0) > (b?.ce?.oi ?? 0) ? r : b), null)?.strike;
   const support = band.reduce<Row | null>((b, r) => ((r.pe?.oi ?? 0) > (b?.pe?.oi ?? 0) ? r : b), null)?.strike;
+  // Max Pain: the expiry price at which option buyers' total payout (call + put OI x intrinsic value) is smallest, over the whole chain
+  const maxPain = useMemo(() => {
+    const legs = (chain?.rows ?? []).map((r) => ({ k: Number(r.strike), ce: r.ce?.oi ?? 0, pe: r.pe?.oi ?? 0 }));
+    if (!legs.some((l) => l.ce || l.pe)) return undefined;
+    let best: { strike: string; pain: number } | undefined;
+    for (const [i, at] of legs.entries()) {
+      let pain = 0;
+      for (const l of legs) pain += l.ce * Math.max(0, at.k - l.k) + l.pe * Math.max(0, l.k - at.k);
+      if (!best || pain < best.pain) best = { strike: chain!.rows[i].strike, pain };
+    }
+    return best?.strike;
+  }, [chain]);
   // the spot line goes after the last strike below the spot
   const spotAfter = spotNow != null ? rows.reduce((at, r, i) => (Number(r.strike) <= spotNow ? i : at), -1) : null;
 
@@ -179,17 +193,17 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
     const bk = lv ? inBasket(lv.symbol) : undefined;
     const ltp = (
       <div key="ltp" className="relative h-full flex flex-col items-center justify-center">
-        <div className="text-[16px] lg:text-[17px] leading-tight tabular-nums">{ltpText(lv?.ltp ?? null)}</div>
-        {prefs.showPct && <div className={`text-[13.5px] lg:text-[14px] leading-tight tabular-nums ${pctCls(lv?.pct)}`}>{lv ? pctText(lv.pct) : ""}</div>}
+        <div className="text-[14.5px] lg:text-[17px] leading-[1.15]">{ltpText(lv?.ltp ?? null)}</div>
+        {prefs.showPct && <div className={`text-[12px] lg:text-[14px] leading-tight ${pctCls(lv?.pct)}`}>{lv ? pctText(lv.pct) : ""}</div>}
         {/* OI bar under the LTP, from the strike column outwards */}
-        {bar > 0 && <span className={`absolute bottom-[3px] h-[2px] ${kind === "CE" ? "bg-[#f6c6c4]" : "bg-[#a9d8bf]"} ${side === "left" ? "right-0" : "left-0"}`}
+        {bar > 0 && <span className={`absolute bottom-[3px] h-[2px] ${kind === "CE" ? "bg-[#f2d6d2]" : "bg-[#b3cdc2]"} ${side === "left" ? "right-0" : "left-0"}`}
                           style={{ width: `${bar}%` }} />}
       </div>
     );
     const oi = (
       <div key="oi" className="h-full flex flex-col items-center justify-center">
-        <div className="text-[16px] lg:text-[17px] leading-tight tabular-nums">{oiK(lv?.oi ?? null)}</div>
-        {prefs.showPct && <div className={`text-[13.5px] lg:text-[14px] leading-tight tabular-nums ${pctCls(lv?.oi_pct)}`}>{lv ? pctText(lv.oi_pct) : ""}</div>}
+        <div className="text-[14.5px] lg:text-[17px] leading-[1.15]">{oiK(lv?.oi ?? null)}</div>
+        {prefs.showPct && <div className={`text-[12px] lg:text-[14px] leading-tight ${pctCls(lv?.oi_pct)}`}>{lv ? pctText(lv.oi_pct) : ""}</div>}
       </div>
     );
     const cells = cols === "both" && side === "left" ? [oi, ltp] : [ltp, oi];
@@ -203,56 +217,56 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
     );
   };
 
-  const oiTags = (strike: string, single: boolean) => {
-    const r = strike === resistance, s = strike === support;
-    if (!r && !s) return null;
-    return (
-      <span className={`absolute bottom-[5px] z-[2] flex gap-1.5 whitespace-nowrap pointer-events-none ${single ? "left-1" : "left-1/2 -translate-x-1/2"}`}>
-        {r && <span className="h-[19px] px-2 rounded-full bg-[#fde2e2] text-[12px] leading-[19px] text-[#d33a3a]">OI resistance</span>}
-        {s && <span className="h-[19px] px-2 rounded-full bg-[#dcf5e8] text-[12px] leading-[19px] text-[#1a9a6b]">OI support</span>}
-      </span>
-    );
-  };
+  const tagsOf = (strike: string) => [
+    ...(strike === maxPain ? [{ label: "Max Pain", cls: "bg-[#fcdcae] text-[#7a5212]" }] : []),
+    ...(strike === resistance ? [{ label: "OI resistance", cls: "bg-[#ffe9e5] text-[#c23b3b]" }] : []),
+    ...(strike === support ? [{ label: "OI support", cls: "bg-[#ddf3e7] text-[#16865c]" }] : []),
+  ];
+  const oiTags = (tags: { label: string; cls: string }[]) => tags.length > 0 && (
+    <span className="absolute inset-x-0 bottom-[4px] z-[2] flex flex-col items-center gap-[2px] pointer-events-none">
+      {tags.map((t) => <span key={t.label} className={`h-[15px] lg:h-[17px] px-[5px] lg:px-[7px] rounded-full whitespace-nowrap text-[10.5px] lg:text-[11.5px] leading-[15px] lg:leading-[17px] ${t.cls}`}>{t.label}</span>)}
+    </span>
+  );
 
   const both = mode === "both";
   const grid = both ? "grid-cols-[1fr_1fr_88px_1fr_1fr] lg:grid-cols-[1fr_1fr_120px_1fr_1fr]" : "grid-cols-[88px_1fr_1fr] lg:grid-cols-[120px_1fr_1fr]";
   const spotPill = spotNow != null && (
-    <span className="inline-flex items-center gap-1.5 h-[26px] px-3 rounded-full bg-ink text-white text-[15px] tabular-nums shadow-float whitespace-nowrap">
+    <span className="inline-flex items-center gap-1.5 h-[26px] px-[10px] rounded-full bg-[#101010] text-white text-[12.5px] lg:text-[14px] shadow-float whitespace-nowrap">
       {spotNow.toFixed(2)}
-      {change != null && pct != null && <span className={change < 0 ? "text-[#ff6b6b]" : "text-[#4ade80]"}>{change > 0 ? "+" : ""}{change.toFixed(2)} ({Math.abs(pct).toFixed(2)}%)</span>}
+      {change != null && pct != null && <span className={change < 0 ? "text-[#ff7b7b]" : "text-[#55efb0]"}>{change > 0 ? "+" : ""}{change.toFixed(2)} ({Math.abs(pct).toFixed(2)}%)</span>}
     </span>
   );
 
   return (
-    <div className="h-[100dvh] lg:h-[calc(100dvh-120px)] flex flex-col bg-[#ececec] lg:bg-transparent">
+    <div className="h-[100dvh] lg:h-[calc(100dvh-120px)] flex flex-col bg-[#e8e8e8] lg:bg-transparent">
       {/* header */}
-      <div className="shrink-0 bg-[#ececec] lg:bg-transparent flex items-center gap-1 px-3 lg:px-0 h-[64px]">
+      <div className="shrink-0 bg-[#e8e8e8] lg:bg-transparent flex items-center gap-1 px-3 lg:px-0 h-[64px]">
         <button aria-label="Back" className="h-10 w-10 grid place-items-center rounded-full active:bg-black/5 lg:hidden" onClick={() => (history.length > 1 ? nav(-1) : onChart())}>
           <ChevronLeft size={28} strokeWidth={1.8} />
         </button>
         <div className="flex-1 min-w-0 overflow-hidden">
           <div className="flex items-center gap-2">
-            <button onClick={onSearch} className="text-[17px] lg:text-[22px] underline underline-offset-4 decoration-1 truncate">{title}</button>
+            <button onClick={onSearch} className="text-[16px] lg:text-[22px] underline underline-offset-2 lg:underline-offset-4 decoration-1 truncate">{title}</button>
             <button aria-label="Chart" onClick={onChart} className="h-7 w-7 grid place-items-center -my-1 rounded-full transition-colors hover:bg-black/5"><ChartLine size={19} strokeWidth={1.8} /></button>
           </div>
           <div className="flex items-baseline gap-1.5 whitespace-nowrap">
-            <span className="text-[18px] lg:text-[19px] font-medium tabular-nums">{spotNow != null ? spotNow.toFixed(2) : "—"}</span>
-            {change != null && pct != null && <span className={`text-[14.5px] lg:text-[16px] tabular-nums ${pnlClass(change)}`}>{change > 0 ? "+" : ""}{change.toFixed(2)} ({Math.abs(pct).toFixed(2)}%)</span>}
-            <span className="text-[14.5px] lg:text-[16px] text-ink">{venue}</span>
+            <span className="text-[15.5px] lg:text-[19px] font-medium">{spotNow != null ? spotNow.toFixed(2) : "—"}</span>
+            {change != null && pct != null && <span className={`text-[11.5px] lg:text-[16px] font-medium ${pnlClass(change)}`}>{change > 0 ? "+" : ""}{change.toFixed(2)} ({Math.abs(pct).toFixed(2)}%)</span>}
+            <span className="text-[12px] lg:text-[16px] text-ink">{venue}</span>
           </div>
         </div>
         <div className="shrink-0 flex items-center gap-2 pr-1">
-          <span className="text-[15px] lg:text-[17px]">Basket</span>
+          <span className="text-[14px] lg:text-[17px]">Basket</span>
           <BasketSwitch on={basketOn} onChange={(v) => { setBasketOn(v); if (!v) setBasket([]); }} />
         </div>
       </div>
 
       {/* Options analytics · Options Scalper */}
       <div className="shrink-0 flex items-center justify-between gap-2 px-3 lg:px-0 pt-1 pb-2">
-        <button onClick={() => setAnalytics(true)} className="shrink-0 whitespace-nowrap h-[33px] px-4 rounded-full bg-white flex items-center gap-2.5 text-[14.5px] lg:text-[16px] press lg:border lg:border-line lg:hover:border-[#cfcfcf]">
+        <button onClick={() => setAnalytics(true)} className="shrink-0 whitespace-nowrap h-[33px] px-4 rounded-full bg-white flex items-center gap-2.5 text-[12.5px] lg:text-[16px] press lg:border lg:border-line lg:hover:border-[#cfcfcf]">
           <span className="h-[9px] w-[9px] rounded-full bg-[#d93636]" /> Options analytics
         </button>
-        <button onClick={onScalper} className="shrink-0 whitespace-nowrap h-[33px] px-3.5 rounded-full bg-white flex items-center gap-2 text-[14.5px] lg:text-[16px] press lg:border lg:border-line lg:hover:border-[#cfcfcf]">
+        <button onClick={onScalper} className="shrink-0 whitespace-nowrap h-[33px] px-3.5 rounded-full bg-white flex items-center gap-2 text-[12.5px] lg:text-[16px] press lg:border lg:border-line lg:hover:border-[#cfcfcf]">
           <span className="h-[20px] w-[20px] rounded-[5px] grid place-items-center bg-[#7a1149]"><Zap size={12} strokeWidth={2.4} color="#fff" /></span> Options Scalper
         </button>
       </div>
@@ -262,28 +276,28 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
         <div className="shrink-0 relative flex items-center justify-between gap-2 px-4 h-[54px]">
           {both ? (
             <>
-              <button onClick={() => setMode("call")} className="h-[27px] pl-1.5 pr-3 rounded-full border border-line flex items-center gap-1 text-[14px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
+              <button onClick={() => setMode("call")} className="h-[27px] pl-1.5 pr-3 rounded-full border border-line flex items-center gap-1 text-[11.5px] lg:text-[14px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
                 <ChevronLeft size={16} strokeWidth={2} /> CALL
               </button>
               <div className="flex items-center gap-2.5">
-                <button onClick={() => setMenu(!menu)} className="h-[27px] pl-3.5 pr-2.5 rounded-full border border-line flex items-center gap-1.5 text-[14.5px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
+                <button onClick={() => setMenu(!menu)} className="h-[27px] pl-3.5 pr-2.5 rounded-full border border-line flex items-center gap-1.5 text-[12.5px] lg:text-[14.5px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
                   {expiry ? expiryText(expiry) : "—"} <ChevronDown size={16} strokeWidth={1.8} />
                 </button>
                 <button aria-label="Option chain settings" onClick={() => setSettings(true)} className="h-[25px] w-[25px] rounded-full border border-line grid place-items-center transition-colors hover:border-[#cfcfcf]"><Settings size={15} strokeWidth={1.8} /></button>
               </div>
-              <button onClick={() => setMode("put")} className="h-[27px] pl-3 pr-1.5 rounded-full border border-line flex items-center gap-1 text-[14px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
+              <button onClick={() => setMode("put")} className="h-[27px] pl-3 pr-1.5 rounded-full border border-line flex items-center gap-1 text-[11.5px] lg:text-[14px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
                 PUT <ChevronRight size={16} strokeWidth={2} />
               </button>
             </>
           ) : (
             <>
               <div className="flex items-center gap-2.5">
-                <button onClick={() => setMenu(!menu)} className="h-[27px] pl-3.5 pr-2.5 rounded-full border border-line flex items-center gap-1.5 text-[14.5px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
+                <button onClick={() => setMenu(!menu)} className="h-[27px] pl-3.5 pr-2.5 rounded-full border border-line flex items-center gap-1.5 text-[12.5px] lg:text-[14.5px] whitespace-nowrap transition-colors hover:border-[#cfcfcf]">
                   {expiry ? expiryText(expiry) : "—"} <ChevronDown size={16} strokeWidth={1.8} />
                 </button>
                 <button aria-label="Option chain settings" onClick={() => setSettings(true)} className="h-[25px] w-[25px] rounded-full border border-line grid place-items-center transition-colors hover:border-[#cfcfcf]"><Settings size={15} strokeWidth={1.8} /></button>
               </div>
-              <button onClick={() => setMode("both")} className="flex-1 min-w-0 flex items-center justify-center gap-2 text-[14px] whitespace-nowrap">
+              <button onClick={() => setMode("both")} className="flex-1 min-w-0 flex items-center justify-center gap-2 text-[11.5px] lg:text-[14px] whitespace-nowrap">
                 SHOWING {mode === "call" ? "CALL" : "PUT"} OPTIONS <X size={18} strokeWidth={1.8} />
               </button>
             </>
@@ -304,9 +318,9 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
         </div>
 
         {/* column heads */}
-        <div className={`shrink-0 grid ${grid} h-[39px] border-y border-line text-[14px] lg:text-[15px] text-[#333] bg-white`}>
+        <div className={`shrink-0 grid ${grid} h-[39px] border-y border-line text-[11.5px] lg:text-[15px] text-black bg-white`}>
           {both && <><span className="grid place-items-center">OI (K)</span><span className="grid place-items-center">LTP</span></>}
-          <button onClick={() => setMode(both ? "call" : "both")} className="bg-[#f6f6f6] flex items-center justify-center gap-1.5">
+          <button onClick={() => setMode(both ? "call" : "both")} className={`bg-[#fafafa] flex items-center justify-center gap-1.5 border-r border-[#e0dfe1] ${both ? "border-l" : ""}`}>
             Strike <FlipVertical2 size={15} strokeWidth={1.8} />
           </button>
           <span className="grid place-items-center">LTP</span><span className="grid place-items-center">OI (K)</span>
@@ -321,10 +335,15 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
             {spotAfter === -1 && i === 0 && <SpotLine refEl={spotRef} grid={grid} both={both} pill={spotPill} />}
             <div className={`grid ${grid} h-[60px] lg:h-[58px]`}>
               {both && legCells(r.ce, r.strike, "CE", "left", "both")}
-              <div className="relative bg-[#f6f6f6] grid place-items-center text-[16px] lg:text-[17px] tabular-nums">
-                {strikeText(r.strike)}
-                {oiTags(r.strike, !both)}
-              </div>
+              {(() => {
+                const tags = tagsOf(r.strike);
+                return (
+                  <div className={`relative bg-[#fafafa] border-r border-[#e0dfe1] ${both ? "border-l" : ""} grid place-items-center text-[14px] lg:text-[17px] font-medium`}>
+                    <span className={tags.length > 1 ? "-translate-y-[14px]" : ""}>{strikeCell(r.strike)}</span>
+                    {oiTags(tags)}
+                  </div>
+                );
+              })()}
               {both ? legCells(r.pe, r.strike, "PE", "right", "both") : legCells(mode === "call" ? r.ce : r.pe, r.strike, mode === "call" ? "CE" : "PE", "right", "single")}
             </div>
             {spotAfter === i && <SpotLine refEl={spotRef} grid={grid} both={both} pill={spotPill} />}
@@ -435,9 +454,9 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
 /** The black line at the spot price with the price pill (centred on the strike column, or at the left in a one-sided view). */
 function SpotLine({ refEl, grid, both, pill }: { refEl: React.RefObject<HTMLDivElement | null>; grid: string; both: boolean; pill: React.ReactNode }) {
   return (
-    <div ref={refEl} className={`relative grid ${grid} h-[48px]`}>
+    <div ref={refEl} className={`relative grid ${grid} h-[53px] lg:h-[48px]`}>
       {both && <><span /><span /></>}
-      <span className="bg-[#f6f6f6]" />
+      <span />
       <span /><span />
       <span className="absolute inset-x-0 top-1/2 border-t border-ink" />
       <span className={`absolute top-1/2 -translate-y-1/2 z-[3] ${both ? "left-1/2 -translate-x-1/2" : "left-4"}`}>{pill}</span>

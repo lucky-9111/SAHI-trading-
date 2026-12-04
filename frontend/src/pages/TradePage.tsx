@@ -247,7 +247,7 @@ export default function TradePage() {
       <div className="lg:grid lg:grid-cols-[1fr_360px] lg:gap-5 lg:items-start">
         <div className="min-w-0">
           {/* spot: the live tick; without one (feed down) the chain's own spot, reloaded every 15 s */}
-          <OptionChainScreen underlying={fno.underlying} title={isIndexU ? displayName(symbol) : symbol} venue={isIndexU ? "Index" : "NSE"}
+          <OptionChainScreen underlying={fno.underlying} title={isIndexU ? displayName(symbol) : symbol} venue="NSE"
                              spot={isStock ? (liveQuote?.ltp != null ? Number(liveQuote.ltp) : null) : spotLive.fresh && spotLive.tick ? spotLive.tick.ltp : null}
                              change={isStock && liveQuote?.change != null ? Number(liveQuote.change) : null}
                              pct={isStock && liveQuote?.pct != null ? Number(liveQuote.pct) : null}
