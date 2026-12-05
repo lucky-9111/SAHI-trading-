@@ -227,10 +227,12 @@ class Receiver:
 
     # ---------------- MCX poller ----------------
     def _poll(self) -> None:
-        """MCX is not on SAHI's tick stream: its wanted contracts are quoted over REST every `poll_s` while MCX is open."""
+        """MCX (and NSE commodities, NCOM) are not on SAHI's tick stream: their wanted contracts are quoted over REST every `poll_s`
+        while the commodity session is open."""
         while not self._stop.wait(self.poll_s):
             with self._lock:
-                ids = sorted(tok for ex, tok in self._wanted if ex in POLLED_EXCHANGES)
+                polled = {tok: ex for ex, tok in self._wanted if ex in POLLED_EXCHANGES}
+                ids = sorted(polled)
             if not ids or not calendar.is_open("MCX") or not self._ready():
                 continue
             try:
@@ -247,7 +249,7 @@ class Receiver:
             for tok in ids:
                 r = rows.get(tok)
                 if r and r.get("last_trade_price"):
-                    data = {**r, "instrument_id": int(tok), "exchange_segment": "MCX"}
+                    data = {**r, "instrument_id": int(tok), "exchange_segment": polled[tok]}
                     self.messages += 1
                     self._record(data)
                     self.on_raw(data)

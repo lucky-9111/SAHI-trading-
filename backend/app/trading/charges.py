@@ -20,11 +20,16 @@ def estimate_charges(product: str, leg: str, turnover: Decimal, itype: str = "EQ
     """Charges for ONE leg. leg is the order side of that leg: 'BUY' or 'SELL'. turnover = price x quantity."""
     t = Decimal(turnover)
     sell = leg == "SELL"
-    if itype == "FUT" and exchange == "MCX":      # non-agri commodity futures: CTT 0.01% on the sell side
+    if itype == "FUT" and exchange in ("MCX", "NCOM"):    # non-agri commodity futures: CTT 0.01% on the sell side
         brokerage = min(Decimal(20), t * Decimal("0.0003"))
         stt = t * Decimal("0.0001") if sell else Decimal(0)
         exchange = t * Decimal("0.000021")
         stamp = t * Decimal("0.00002") if not sell else Decimal(0)
+    elif itype == "OPT" and exchange in ("MCX", "NCOM"):  # commodity options: CTT 0.05% of the premium on the sell side
+        brokerage = Decimal(20) if t > 0 else Decimal(0)
+        stt = t * Decimal("0.0005") if sell else Decimal(0)
+        exchange = t * Decimal("0.000418")
+        stamp = t * Decimal("0.00003") if not sell else Decimal(0)
     elif itype == "FUT":
         brokerage = min(Decimal(20), t * Decimal("0.0003"))
         stt = t * Decimal("0.000125") if sell else Decimal(0)

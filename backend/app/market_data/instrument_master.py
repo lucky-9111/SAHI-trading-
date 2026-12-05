@@ -28,9 +28,13 @@ DERIV_TYPES = {"FUTIDX": "FUT", "FUTSTK": "FUT", "OPTIDX": "OPT", "OPTSTK": "OPT
 # MCX futures we list. A lot is stored in the unit the price is quoted in (SAHI lot x price multiplier, which can be a fraction), so
 # price x quantity is always rupees: GOLD is quoted per 10 g and its 1 kg lot is 1 x 100 = 100 units; GOLDM 100 x 0.1 = 10;
 # ALUMINIUM is quoted per kg and its 5 t lot is 5 x 1000 = 5000 units; CRUDEOIL is quoted per barrel and its lot is 100 barrels.
+# Their options (OPTFUT: options on the future) are stored too, with the same lot rule.
 MCX_UNDERLYINGS = {"GOLD", "GOLDM", "GOLDTEN", "GOLDGUINEA", "GOLDPETAL", "SILVER", "SILVERM", "SILVERMIC", "CRUDEOIL", "CRUDEOILM",
                    "NATURALGAS", "NATGASMINI", "COPPER", "ZINC", "ZINCMINI", "LEAD", "LEADMINI", "ALUMINIUM", "ALUMINI", "NICKEL",
-                   "MENTHAOIL", "CARDAMOM", "COTTON"}
+                   "MENTHAOIL", "CARDAMOM", "COTTON", "ELECDMBL", "STEELREBAR"}
+# NSE commodity derivatives (SAHI's NCOM segment) we list, under a name of their own so they never mix with the MCX contracts of the
+# same commodity: NSE's CRUDEOIL is CRUDEOILNSE here (exchange NCOM). Same lot rule as MCX (lot x price multiplier: 1 x 100 barrels).
+NCOM_UNDERLYINGS = {"CRUDEOIL": "CRUDEOILNSE"}
 
 
 def download_scrip_master(url: str = SCRIP_MASTER_URL, timeout: int = 300) -> list[dict]:
@@ -147,24 +151,41 @@ def sync_derivatives(db: Session, rows: list[dict], today: date | None = None) -
 
 
 def sync_mcx(db: Session, rows: list[dict], today: date | None = None) -> int:
-    """Upsert MCX commodity futures (no expired contracts) for the underlyings above."""
+    """Upsert MCX commodity futures and their options (no expired contracts) for the underlyings above."""
+    return _sync_commodity(db, rows, "MCX", {u: u for u in MCX_UNDERLYINGS}, today)
+
+
+def sync_ncom(db: Session, rows: list[dict], today: date | None = None) -> int:
+    """Upsert NSE commodity futures and options (exchange NCOM) for NCOM_UNDERLYINGS, under their own names."""
+    return _sync_commodity(db, rows, "NCOM", NCOM_UNDERLYINGS, today)
+
+
+def _sync_commodity(db: Session, rows: list[dict], segment: str, names: dict[str, str], today: date | None) -> int:
+    """Futures (FUT*) and options on futures (OPTFUT) of one commodity segment; `names` maps SAHI's underlying to ours."""
     today = today or date.today()
-    current = list(db.scalars(select(Instrument).where(Instrument.exchange == "MCX", Instrument.instrument_type == "FUT")))
-    existing = {(i.underlying, i.expiry): i for i in current}
+    current = list(db.scalars(select(Instrument).where(Instrument.exchange == segment, Instrument.instrument_type.in_(["FUT", "OPT"]))))
+    existing = {(i.underlying, i.expiry, i.strike if i.instrument_type == "OPT" else None, i.option_type, i.instrument_type): i
+                for i in current}
     seen: set[int] = set()
     n = 0
     for r in rows:
-        if r.get("segment") != "MCX" or not str(r.get("instrument_type") or "").startswith("FUT"):
+        kind = str(r.get("instrument_type") or "")
+        itype = "FUT" if kind.startswith("FUT") else "OPT" if kind == "OPTFUT" else None
+        if r.get("segment") != segment or itype is None:
             continue
-        und = (r.get("underlying_symbol") or "").strip().upper()
+        und = names.get((r.get("underlying_symbol") or "").strip().upper(), "")
         expiry = _expiry(r.get("expiry_date") or "")
-        if und not in MCX_UNDERLYINGS or expiry is None or expiry < today or not str(r.get("id", "")).strip().isdigit():
+        if not und or expiry is None or expiry < today or not str(r.get("id", "")).strip().isdigit():
+            continue
+        strike = _dec(r.get("strike_price")).quantize(Decimal("0.01")) if itype == "OPT" else None
+        opt = (r.get("option_type") or "").strip().upper() if itype == "OPT" else None
+        if itype == "OPT" and (opt not in ("CE", "PE") or not strike):
             continue
         lot = max(1, int((_dec(r.get("lot_size"), "1") * _dec(r.get("price_multiplier"), "1")).to_integral_value()))
-        inst = _put(db, existing, (und, expiry),
-                    {"exchange": "MCX", "symbol": canonical_symbol(und, expiry, "FUT"), "instrument_type": "FUT"},
+        inst = _put(db, existing, (und, expiry, strike, opt, itype),
+                    {"exchange": segment, "symbol": canonical_symbol(und, expiry, itype, strike, opt), "instrument_type": itype},
                     {"trading_symbol": (r.get("symbol") or "").strip(), "token": str(r["id"]).strip(), "underlying": und, "expiry": expiry,
-                     "lot_size": lot, "tick_size": _tick(r)})
+                     "strike": strike, "option_type": opt, "lot_size": lot, "tick_size": _tick(r)})
         seen.add(id(inst))
         n += 1
     _retire(current, seen)
@@ -173,11 +194,12 @@ def sync_mcx(db: Session, rows: list[dict], today: date | None = None) -> int:
 
 
 def needs_sync(db: Session) -> bool:
-    """True when a kind of instrument is missing, or the token column still holds another provider's ids."""
+    """True when a kind of instrument is missing (MCX options included), or the token column still holds another provider's ids."""
     eq = db.scalar(select(func.count()).select_from(Instrument).where(Instrument.instrument_type == "EQ")) or 0
     fut = db.scalar(select(func.count()).select_from(Instrument).where(Instrument.instrument_type == "FUT")) or 0
     mcx = db.scalar(select(func.count()).select_from(Instrument).where(Instrument.exchange == "MCX")) or 0
-    return eq == 0 or fut == 0 or mcx == 0 or not ids_ready(db)
+    mcx_opt = db.scalar(select(func.count()).select_from(Instrument).where(Instrument.exchange == "MCX", Instrument.instrument_type == "OPT")) or 0
+    return eq == 0 or fut == 0 or mcx == 0 or mcx_opt == 0 or not ids_ready(db)
 
 
 def ids_ready(db: Session) -> bool:
@@ -204,7 +226,7 @@ def count_instruments(db: Session) -> int:
 
 
 def sync_from_provider() -> int:
-    """Download SAHI's master and store stocks, F&O contracts and MCX futures. Own session so it can run in a background thread."""
+    """Download SAHI's master and store stocks, F&O contracts and MCX futures and options. Own session so it can run in a background thread."""
     from app.database.session import SessionLocal
     from app.market_data import sahi
 
@@ -215,7 +237,7 @@ def sync_from_provider() -> int:
     with SessionLocal() as db:
         n = sync_nse_equities(db, rows)
         d = sync_derivatives(db, rows)
-        m = sync_mcx(db, rows)
+        m = sync_mcx(db, rows) + sync_ncom(db, rows)
         mark_ready(db)
     sahi.provider.ids_ready = True
     from app.live import runtime
@@ -223,5 +245,5 @@ def sync_from_provider() -> int:
     if runtime.pipeline is not None:          # the live pipeline names ticks by token: give it the new ids, and subscribe them
         runtime.pipeline.load_index()
         runtime.pipeline.refresh_subscriptions()
-    log.info("Instrument master synced from SAHI: %s NSE stocks, %s F&O contracts, %s MCX futures", n, d, m)
+    log.info("Instrument master synced from SAHI: %s NSE stocks, %s F&O contracts, %s commodity futures and options", n, d, m)
     return n + d + m

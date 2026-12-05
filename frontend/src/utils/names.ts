@@ -17,7 +17,8 @@ export const COMMODITY_NAMES: Record<string, string> = {
   SILVER: "Silver", SILVERM: "Silver Mini", SILVERMIC: "Silver Micro", CRUDEOIL: "Crude Oil", CRUDEOILM: "Crude Oil Mini",
   NATURALGAS: "Natural Gas", NATGASMINI: "Natural Gas Mini", COPPER: "Copper", ZINC: "Zinc", ZINCMINI: "Zinc Mini",
   LEAD: "Lead", LEADMINI: "Lead Mini", ALUMINIUM: "Aluminium", ALUMINI: "Aluminium Mini", NICKEL: "Nickel",
-  MENTHAOIL: "Mentha Oil", COTTON: "Cotton", CARDAMOM: "Cardamom",
+  MENTHAOIL: "Mentha Oil", COTTON: "Cotton", CARDAMOM: "Cardamom", ELECDMBL: "Electricity", STEELREBAR: "Steel Rebar",
+  CRUDEOILNSE: "Crude Oil",   // NSE's crude oil (exchange NCOM), kept apart from MCX's CRUDEOIL
 };
 
 export const displayName = (symbol: string): string => STOCK_NAMES[symbol] ?? COMMODITY_NAMES[symbol] ?? symbol;

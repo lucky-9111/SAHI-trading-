@@ -85,7 +85,7 @@ def test_market_status_states():
     assert ms.status("NSE", FRI_POST).state == "POST_CLOSE"
     assert ms.status("NFO", ist(2026, 11, 27, 9, 5)).state == "CLOSED"                      # no pre-open in F&O
     assert ms.status("NSE", FRI_EVENING).state == "CLOSED" and not ms.status("NSE", FRI_EVENING).is_open
-    assert ms.status("MCX", FRI_EVENING).is_open                                             # commodities trade till 23:30
+    assert ms.status("MCX", FRI_EVENING).is_open                                             # commodities trade till 23:55 (US winter)
     s = ms.status("NSE", SAT)
     assert s.state == "WEEKEND" and not s.is_open
     assert s.next_open == ist(2026, 11, 30, 9, 15).astimezone(dt.timezone.utc)               # Saturday -> Monday 09:15

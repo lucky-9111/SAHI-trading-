@@ -127,59 +127,167 @@ export function PortfolioIcon({ active, ...p }: I) {
 }
 
 /* ---------------------------------------------------------------- commodity icons */
-function Cube({ c1, c2, c3, small }: { c1: string; c2: string; c3: string; small?: boolean }) {
-  return (
-    <svg viewBox="0 0 48 48" className="h-11 w-11" aria-hidden>
-      <g transform={small ? "translate(6 8) scale(.78)" : undefined}>
-        <path d="M24 6 L42 15 L24 24 L6 15 Z" fill={c1} />
-        <path d="M6 15 L24 24 L24 43 L6 34 Z" fill={c2} />
-        <path d="M42 15 L24 24 L24 43 L42 34 Z" fill={c3} />
-      </g>
-      {small && <path d="M36 4 L44 8 L36 12 L28 8 Z M28 8 L36 12 L36 20 L28 16 Z M44 8 L36 12 L36 20 L44 16 Z" fill={c2} />}
-    </svg>
-  );
-}
-function Barrel({ small }: { small?: boolean }) {
-  return (
-    <svg viewBox="0 0 48 48" className="h-11 w-11" aria-hidden>
-      <g transform={small ? "translate(4 8) scale(.8)" : undefined}>
-        <rect x="11" y="6" width="26" height="36" rx="5" fill="#c62828" />
-        <rect x="11" y="6" width="9" height="36" rx="4" fill="#e53935" />
-        <path d="M11 16h26M11 32h26" stroke="#8e1b1b" strokeWidth="2" />
-      </g>
-      {small && <rect x="36" y="4" width="8" height="12" rx="2" fill="#c62828" />}
-    </svg>
-  );
-}
-function Sphere({ small }: { small?: boolean }) {
-  return (
-    <svg viewBox="0 0 48 48" className="h-11 w-11" aria-hidden>
-      <defs><radialGradient id="sg" cx=".35" cy=".3" r=".75"><stop offset="0" stopColor="#ffffff" /><stop offset=".55" stopColor="#bdbdbd" /><stop offset="1" stopColor="#7d7d7d" /></radialGradient></defs>
-      <circle cx={small ? 20 : 24} cy={small ? 28 : 24} r={small ? 13 : 17} fill="url(#sg)" />
-      {small && <circle cx="37" cy="12" r="6" fill="url(#sg)" />}
-    </svg>
-  );
-}
-function Flame() {
-  return <svg viewBox="0 0 48 48" className="h-11 w-11" aria-hidden><path d="M24 5c3 8 12 12 12 23a12 12 0 0 1-24 0c0-6 3-9 5-12 1 4 3 6 5 6-2-6 0-12 2-17z" fill="#1e88e5" /><path d="M24 24c2 3 6 5 6 10a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3-1-3 0-5 1-7z" fill="#90caf9" /></svg>;
-}
-function Bar({ color }: { color: string }) {
-  return <svg viewBox="0 0 48 48" className="h-11 w-11" aria-hidden><path d="M8 30 L18 18 L42 18 L32 30 Z" fill={color} opacity=".75" /><path d="M8 30 L32 30 L32 36 L8 36 Z" fill={color} /><path d="M32 30 L42 18 L42 24 L32 36 Z" fill={color} opacity=".55" /></svg>;
-}
-function Leaf() {
-  return <svg viewBox="0 0 48 48" className="h-11 w-11" aria-hidden><path d="M10 38C10 18 22 8 40 8c0 20-10 30-30 30z" fill="#43a047" /><path d="M10 38L30 18" stroke="#1b5e20" strokeWidth="2" /></svg>;
+// Small 3D-looking pictures, like the SAHI app's commodity icons: a ribbed red oil barrel, a gold cube, a blue flame on a gas burner, a
+// silver coin, gold petals, a copper coil, a folded aluminium channel, a zinc washer, a lightning bolt. A "Mini" contract adds a small
+// copy at the top right, "Micro" four small ones in a diamond. Gradient ids are shared: every icon defines the same ones.
+const GRAD = (
+  <defs>
+    <linearGradient id="ci-barrel" x1="0" x2="1"><stop offset="0" stopColor="#6e0b0e" /><stop offset=".22" stopColor="#b8232a" /><stop offset=".42" stopColor="#d63a3f" /><stop offset=".7" stopColor="#a51d24" /><stop offset="1" stopColor="#5e080b" /></linearGradient>
+    <linearGradient id="ci-rib" x1="0" x2="1"><stop offset="0" stopColor="#4e0608" /><stop offset=".4" stopColor="#e05a5e" /><stop offset="1" stopColor="#4e0608" /></linearGradient>
+    <linearGradient id="ci-gold-front" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#f8cf4a" /><stop offset=".6" stopColor="#e3ab1f" /><stop offset="1" stopColor="#c98f0e" /></linearGradient>
+    <linearGradient id="ci-gold-top" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#ffe9a0" /><stop offset="1" stopColor="#f7d462" /></linearGradient>
+    <linearGradient id="ci-gold-side" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#c58c0c" /><stop offset="1" stopColor="#9a6a05" /></linearGradient>
+    <radialGradient id="ci-coin" cx=".42" cy=".38" r=".7"><stop offset="0" stopColor="#f4f4f4" /><stop offset=".6" stopColor="#cfcfcf" /><stop offset="1" stopColor="#a8a8a8" /></radialGradient>
+    <linearGradient id="ci-coin-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fafafa" /><stop offset=".5" stopColor="#a9a9a9" /><stop offset="1" stopColor="#6c6c6c" /></linearGradient>
+    <linearGradient id="ci-flame" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#6cc0ff" /><stop offset=".5" stopColor="#1f7fff" /><stop offset="1" stopColor="#0a3fc4" /></linearGradient>
+    <linearGradient id="ci-flame-in" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#e8f6ff" /><stop offset="1" stopColor="#7dc4ff" /></linearGradient>
+    <linearGradient id="ci-burner" x1="0" x2="1"><stop offset="0" stopColor="#4b4b4b" /><stop offset=".3" stopColor="#d4d4d4" /><stop offset=".6" stopColor="#8c8c8c" /><stop offset="1" stopColor="#3f3f3f" /></linearGradient>
+    <linearGradient id="ci-petal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffe68a" /><stop offset=".55" stopColor="#efb21c" /><stop offset="1" stopColor="#b77c08" /></linearGradient>
+    <linearGradient id="ci-copper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#f6a675" /><stop offset=".45" stopColor="#d9783f" /><stop offset="1" stopColor="#a4481c" /></linearGradient>
+    <linearGradient id="ci-steel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#f3f3f3" /><stop offset=".55" stopColor="#bdbdbd" /><stop offset="1" stopColor="#868686" /></linearGradient>
+    <linearGradient id="ci-steel-dk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#a6a6a6" /><stop offset="1" stopColor="#6b6b6b" /></linearGradient>
+    <linearGradient id="ci-bolt" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#86ccff" /><stop offset=".5" stopColor="#2a8cf5" /><stop offset="1" stopColor="#0d50c4" /></linearGradient>
+  </defs>
+);
+
+/** One shape drawn in a 48 x 48 box (scale and move it with a transform). */
+function Shape({ kind }: { kind: string }) {
+  switch (kind) {
+    case "barrel":
+      return (
+        <g>
+          <path d="M11.5 8.5h25v31.2c0 2.3-5.6 4.1-12.5 4.1s-12.5-1.8-12.5-4.1z" fill="url(#ci-barrel)" />
+          {[16.5, 25.5, 34.5].map((yy) => <path key={yy} d={`M11.5 ${yy}c0 2 5.6 3.6 12.5 3.6s12.5-1.6 12.5-3.6`} fill="none" stroke="url(#ci-rib)" strokeWidth="1.3" />)}
+          <ellipse cx="24" cy="8.5" rx="12.5" ry="3.6" fill="#c9393e" />
+          <ellipse cx="24" cy="8.7" rx="10.6" ry="2.7" fill="#8e1418" />
+        </g>
+      );
+    case "cube":
+      return (
+        <g>
+          <path d="M8 16h25v25H8z" fill="url(#ci-gold-front)" />
+          <path d="M8 16l7-6.5h25L33 16z" fill="url(#ci-gold-top)" />
+          <path d="M33 16l7-6.5v25L33 41z" fill="url(#ci-gold-side)" />
+        </g>
+      );
+    case "coin":
+      return (
+        <g>
+          <ellipse cx="25.5" cy="24.5" rx="16" ry="17" fill="#8a8a8a" />
+          <ellipse cx="23.5" cy="24" rx="16" ry="17" fill="url(#ci-coin-rim)" />
+          <ellipse cx="23.5" cy="24" rx="13" ry="14" fill="url(#ci-coin)" stroke="#8f8f8f" strokeWidth=".9" />
+          <ellipse cx="23.5" cy="24" rx="11.2" ry="12.2" fill="none" stroke="#b9b9b9" strokeWidth=".7" />
+        </g>
+      );
+    case "flame":
+      return (
+        <g>
+          <ellipse cx="24" cy="40.5" rx="13" ry="5" fill="url(#ci-burner)" />
+          <ellipse cx="24" cy="39.3" rx="10" ry="3.2" fill="#2b2f36" />
+          <ellipse cx="24" cy="39" rx="8.2" ry="2.4" fill="none" stroke="#5fb4ff" strokeWidth="1.6" />
+          {[-6, -2, 2, 6].map((dx) => <path key={dx} d={`M${24 + dx} 36.8v4.6`} stroke="#9aa0a8" strokeWidth=".7" />)}
+          <path d="M25.5 2.5c.8 4.8 6.8 8.6 9.3 14.6 2.8 6.7.6 14.3-5.1 17.4-3.4 1.9-8.4 1.9-11.8 0-5.6-3.1-7.2-9.9-4.5-15.6 1.3-2.8 3.4-4.5 4.4-7.6 1 2.4 1.1 4.6.6 6.9 2.9-3 5.3-8.2 7.1-15.7z" fill="url(#ci-flame)" />
+          <path d="M24.6 16.5c2.9 3.6 5.8 6.8 5.8 11.3a6.4 6.4 0 0 1-12.8 0c0-2.8 1.5-4.7 2.6-6.6.6 1.4.9 2.6.6 3.8 2-2.3 3.5-5.1 3.8-8.5z" fill="url(#ci-flame-in)" />
+        </g>
+      );
+    case "petal":
+      return (
+        <g>
+          <path d="M24 5c6 6.5 7.5 15.5 0 27-7.5-11.5-6-20.5 0-27z" fill="url(#ci-petal)" />
+          <path d="M5.5 17.5c8.5-.5 15.5 4.5 18.5 14.5-11 .5-17-5.5-18.5-14.5z" fill="url(#ci-petal)" />
+          <path d="M42.5 17.5c-8.5-.5-15.5 4.5-18.5 14.5 11 .5 17-5.5 18.5-14.5z" fill="url(#ci-petal)" />
+          <path d="M11 33.5c6.5 5 19.5 5 26 0" fill="none" stroke="#c98d0c" strokeWidth="2.6" strokeLinecap="round" />
+        </g>
+      );
+    case "coil":
+      return (
+        <g fill="none">
+          <path d="M9.5 33.5c-2.5 1.8-4.6 2.4-6.5 2.3" stroke="url(#ci-copper)" strokeWidth="3.2" strokeLinecap="round" />
+          {[[19.5, 12.5], [16.2, 10.2], [12.9, 7.9], [9.6, 5.6]].map(([rx, ry]) => (
+            <g key={rx}>
+              <ellipse cx="24" cy="26" rx={rx} ry={ry} stroke="#8a3a12" strokeWidth="3.6" />
+              <ellipse cx="24" cy="26" rx={rx} ry={ry} stroke="url(#ci-copper)" strokeWidth="2.8" />
+              <ellipse cx="24" cy="25.3" rx={rx} ry={ry} stroke="#ffd2ad" strokeWidth=".7" opacity=".8" />
+            </g>
+          ))}
+        </g>
+      );
+    case "sheet":
+      return (
+        <g>
+          <path d="M9 24.5 21 18.5v9L9 33.5z" fill="#7d7d7d" />
+          <path d="M9 33.5h18l12-6H21z" fill="url(#ci-steel)" />
+          <path d="M27 33.5l12-6v3l-12 6z" fill="#8e8e8e" />
+          <path d="M5 21.5h22l12-6H17z" fill="url(#ci-steel)" />
+          <path d="M27 21.5l12-6v3l-12 6z" fill="#9b9b9b" />
+          <path d="M5 21.5h22v3H9v9h18v3H5z" fill="url(#ci-steel-dk)" />
+          <path d="M5 21.5h22" stroke="#fafafa" strokeWidth=".8" />
+        </g>
+      );
+    case "washer":
+      return (
+        <g>
+          <path d="M5.5 23v6c0 6.3 8.3 11.4 18.5 11.4S42.5 35.3 42.5 29v-6" fill="url(#ci-steel-dk)" />
+          <path fillRule="evenodd" d="M24 11.6c10.2 0 18.5 5.1 18.5 11.4S34.2 34.4 24 34.4 5.5 29.3 5.5 23 13.8 11.6 24 11.6zm0 6.6c-4.4 0-8 2.1-8 4.8s3.6 4.8 8 4.8 8-2.1 8-4.8-3.6-4.8-8-4.8z" fill="url(#ci-steel)" />
+          <path d="M16 23c0-2.7 3.6-4.8 8-4.8s8 2.1 8 4.8v4.2c0-2.7-3.6-4.8-8-4.8s-8 2.1-8 4.8z" fill="#858585" />
+          <path d="M5.5 23c0 6.3 8.3 11.4 18.5 11.4S42.5 29.3 42.5 23" fill="none" stroke="#d0d0d0" strokeWidth=".7" />
+        </g>
+      );
+    case "bolt":
+      return (
+        <g>
+          <path d="M30 4 12 27.5h11.5L19 45l3-1.5L41 19.5H29.5L33 5.5z" fill="#0d48b0" />
+          <path d="M28 4 10 27h11.5L17 44l20-25.5H25.7z" fill="url(#ci-bolt)" />
+        </g>
+      );
+    case "rebar":
+      return (
+        <g stroke="#666" strokeWidth="1">
+          {[[13, 30], [24, 30], [35, 30], [18.5, 20], [29.5, 20]].map(([x, y]) => <circle key={`${x}${y}`} cx={x} cy={y} r="5.6" fill="url(#ci-steel)" />)}
+        </g>
+      );
+    default:   // an ingot (nickel, lead...)
+      return (
+        <g>
+          <path d="M9 30 15 19h18l6 11z" fill="url(#ci-steel)" />
+          <path d="M9 30h30v6H9z" fill="#8f8f8f" />
+          <path d="M15 19h18" stroke="#f5f5f5" strokeWidth="1.2" />
+        </g>
+      );
+  }
 }
 
-export function CommodityIcon({ name }: { name: string }) {
+function shapeOf(n: string): string {
+  if (n.startsWith("CRUDE") || n.startsWith("BRCRUDE")) return "barrel";
+  if (n === "GOLDPETAL") return "petal";
+  if (n.startsWith("GOLD")) return "cube";
+  if (n.startsWith("SILVER")) return "coin";
+  if (n.startsWith("NATURALGAS") || n.startsWith("NATGAS")) return "flame";
+  if (n.startsWith("COPPER")) return "coil";
+  if (n.startsWith("ALUMIN")) return "sheet";
+  if (n.startsWith("ZINC")) return "washer";
+  if (n.startsWith("ELEC")) return "bolt";
+  if (n.startsWith("STEEL")) return "rebar";
+  return "ingot";
+}
+
+/** The commodity's picture: `name` is the MCX underlying (CRUDEOILM, GOLDM, SILVERMIC...), `size` its box in px. */
+export function CommodityIcon({ name, size = 44, className = "" }: { name: string; size?: number; className?: string }) {
   const n = name.toUpperCase();
-  if (n === "GOLDM" || n === "GOLDPETAL" || n === "GOLDGUINEA" || n === "GOLDTEN") return <Cube c1="#ffd54f" c2="#f9a825" c3="#c88a12" small />;
-  if (n.startsWith("GOLD")) return <Cube c1="#ffd54f" c2="#f9a825" c3="#c88a12" />;
-  if (n === "SILVERM" || n === "SILVERMIC") return <Sphere small />;
-  if (n.startsWith("SILVER")) return <Sphere />;
-  if (n === "CRUDEOILM") return <Barrel small />;
-  if (n.startsWith("CRUDE")) return <Barrel />;
-  if (n.startsWith("NATURALGAS") || n.startsWith("NATGAS")) return <Flame />;
-  if (n.startsWith("COPPER")) return <Bar color="#d2691e" />;
-  if (["MENTHAOIL", "COTTON", "CARDAMOM"].includes(n)) return <Leaf />;
-  return <Bar color="#90a4ae" />;
+  const kind = shapeOf(n);
+  const mini = ["CRUDEOILM", "GOLDM", "SILVERM", "NATGASMINI", "ZINCMINI", "ALUMINI", "LEADMINI", "COPPERM"].includes(n);
+  const micro = n === "SILVERMIC" || n === "SILVER100";
+  return (
+    <svg viewBox="0 0 48 48" width={size} height={size} className={`shrink-0 ${className}`} aria-hidden>
+      {GRAD}
+      {micro ? (
+        [[13.5, 1], [1, 13.5], [26, 13.5], [13.5, 26]].map(([x, y]) => <g key={`${x}${y}`} transform={`translate(${x} ${y}) scale(.44)`}><Shape kind={kind} /></g>)
+      ) : mini ? (
+        <>
+          <g transform="translate(-4.5 7) scale(.9)"><Shape kind={kind} /></g>
+          <g transform="translate(26.5 -2) scale(.46)"><Shape kind={kind} /></g>
+        </>
+      ) : <Shape kind={kind} />}
+    </svg>
+  );
 }

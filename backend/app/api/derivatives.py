@@ -18,19 +18,20 @@ router = APIRouter(prefix="/api/derivatives", tags=["derivatives"])
 
 # F&O index underlyings -> the key of the matching index in api.market.INDICES (for spot price and chart)
 INDEX_UNDERLYINGS = {"NIFTY": "NIFTY50", "BANKNIFTY": "BANKNIFTY", "FINNIFTY": "FINNIFTY", "MIDCPNIFTY": "MIDCPNIFTY"}
+COMMODITY_EXCHANGES = ("MCX", "NCOM")   # commodity derivatives: priced off their future (MCX, and NSE commodities)
 CHAIN_WINDOW = 15  # strikes on each side of ATM that are always shown (and priced by per-contract quotes when SAHI's chain is down)
 
 
 def _spot(db: Session, underlying: str) -> dict:
     """Spot price, the chart symbol and the spot's (exchange, token) for an underlying. ltp is None when market data is unavailable."""
-    mcx = _contracts(db, underlying, "FUT", "MCX")
+    mcx = _contracts(db, underlying, "FUT", COMMODITY_EXCHANGES)
     if mcx:   # commodity: its price is the nearest future; chart that contract
         try:
             q = pricing.get_quotes([(mcx[0].exchange, mcx[0].token)]).get((mcx[0].exchange, mcx[0].token))
         except pricing.PriceUnavailable:
             q = None
         return {"ltp": str(q.ltp) if q else None, "prev_close": str(q.prev_close) if q and q.prev_close else None,
-                "chart_symbol": mcx[0].symbol, "chart_exchange": "MCX", "exchange": mcx[0].exchange, "token": mcx[0].token}
+                "chart_symbol": mcx[0].symbol, "chart_exchange": mcx[0].exchange, "exchange": mcx[0].exchange, "token": mcx[0].token}
     if underlying in INDEX_UNDERLYINGS:
         key = INDEX_UNDERLYINGS[underlying]
         _name, ex, tok = INDEX_BY_KEY[key]
@@ -53,8 +54,7 @@ def _spot(db: Session, underlying: str) -> dict:
 def atm_reference(db: Session, underlying: str, expiry: date, spot: Decimal | None) -> Decimal | None:
     """The price ATM is measured from: the future of that expiry (or the nearest one), like the broker does (JIOFIN spot 218.34,
     future 219.94 -> ATM 220); the spot when no future has a price."""
-    futs = _contracts(db, underlying, "FUT")
-    fut = next((f for f in futs if f.expiry == expiry), futs[0] if futs else None)
+    fut = future_for(db, underlying, expiry)
     if fut is not None:
         try:
             q = pricing.get_quotes([(fut.exchange, fut.token)]).get((fut.exchange, fut.token))
@@ -65,8 +65,19 @@ def atm_reference(db: Session, underlying: str, expiry: date, spot: Decimal | No
     return spot
 
 
-def underlying_spec(db: Session, underlying: str) -> tuple[str, str] | None:
-    """(exchange, SAHI id) of an F&O underlying: its index, or its NSE stock. None for commodities."""
+def future_for(db: Session, underlying: str, expiry: date) -> Instrument | None:
+    """The future an option expiry belongs to: the one of that expiry, else the first that expires after it (an MCX option expires a
+    few days before its future: CRUDEOILM 16 Dec options are on the 18 Dec future), else the nearest."""
+    futs = _contracts(db, underlying, "FUT")
+    return next((f for f in futs if f.expiry == expiry), None) or next((f for f in futs if f.expiry >= expiry), futs[0] if futs else None)
+
+
+def underlying_spec(db: Session, underlying: str, expiry: date | None = None) -> tuple[str, str] | None:
+    """(exchange, SAHI id) of what SAHI's option chain is keyed on: an index, an NSE stock, or for a commodity the future that
+    expiry's options are written on (SAHI lists MCX chains under the future, not the commodity). None when there is none."""
+    if expiry is not None and _contracts(db, underlying, "FUT", COMMODITY_EXCHANGES):
+        f = future_for(db, underlying, expiry)
+        return (f.exchange, f.token) if f is not None and f.token else None
     if underlying in INDEX_UNDERLYINGS:
         _name, ex, tok = INDEX_BY_KEY[INDEX_UNDERLYINGS[underlying]]
         return ex, tok
@@ -80,7 +91,7 @@ def option_quotes(db: Session, underlying: str, expiry: date, contracts: list[In
     leg's price, OI, previous OI and IV; per-contract quotes (no IV) are the fallback when the chain is unavailable, for `fallback`
     (default: all the contracts) since each 100 of them costs a rate-limited quotes call. The IV dict is empty only on that fallback.
     `greeks_out`, when given, receives SAHI's per-unit Greeks of each contract ({"delta", "gamma", "theta", "vega"}) from the chain."""
-    spec = underlying_spec(db, underlying)
+    spec = underlying_spec(db, underlying, expiry)
     if spec is not None:
         try:
             ch = sahi.provider.option_chain(spec[1], expiry)
@@ -112,11 +123,11 @@ def oi_change_pct(q) -> float | None:
     return round((q.oi - q.prev_oi) / q.prev_oi * 100, 2) if q is not None and q.prev_oi else None
 
 
-def _contracts(db: Session, underlying: str, itype: str, exchange: str | None = None) -> list[Instrument]:
+def _contracts(db: Session, underlying: str, itype: str, exchange: str | tuple[str, ...] | None = None) -> list[Instrument]:
     today = date.today()
     q = select(Instrument).where(Instrument.underlying == underlying, Instrument.instrument_type == itype, Instrument.expiry >= today)
     if exchange:
-        q = q.where(Instrument.exchange == exchange)
+        q = q.where(Instrument.exchange.in_(exchange) if isinstance(exchange, tuple) else Instrument.exchange == exchange)
     return list(db.scalars(q.order_by(Instrument.expiry, Instrument.strike, Instrument.option_type)))
 
 

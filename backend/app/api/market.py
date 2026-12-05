@@ -346,7 +346,7 @@ def recent(items: str = Query(..., max_length=2000, description="comma separated
         if key in INDEX_BY_KEY:
             name, iex, tok = INDEX_BY_KEY[key]
             plan.append(({"symbol": sym, "exchange": iex, "token": tok, "instrument_id": -int(tok), "name": key, "kind": "index"}, (iex, tok)))
-        elif ex in ("MCX", "NFO", "BFO"):
+        elif ex in ("MCX", "NCOM", "NFO", "BFO"):
             fut = _nearest_futures(db, [sym], ex)
             if fut:
                 f = fut[0][1]
@@ -387,6 +387,6 @@ def candles(symbol: str, timeframe: str = Query("15m"), exchange: str = "NSE",
         rows = sahi.provider.get_candles(ex, token, interval, start, end)
     except ProviderError as e:
         raise HTTPException(e.code, str(e))
-    data = rows_to_candles(rows, rule, "9h" if ex == "MCX" else "9h15min")
+    data = rows_to_candles(rows, rule, "9h" if ex in ("MCX", "NCOM") else "9h15min")
     return {"symbol": label, "exchange": ex, "token": token, "timeframe": timeframe, "source": "SAHI Trade API",
             "candles": [c.__dict__ for c in data], "status": sahi.provider.status()}

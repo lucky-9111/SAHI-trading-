@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.analytics import chain_analytics as ca
 from app.api.deps import current_user
-from app.api.derivatives import INDEX_UNDERLYINGS, _contracts, atm_reference, option_quotes
+from app.api.derivatives import COMMODITY_EXCHANGES, INDEX_UNDERLYINGS, _contracts, atm_reference, future_for, option_quotes
 from app.api.market import INDEX_BY_KEY, INDIA_VIX
 from app.database.session import get_db
 from app.market_data import sahi
@@ -33,13 +33,18 @@ _hist_cache: dict[tuple[str, date], tuple[float, dict]] = {}
 _hist_locks: dict[tuple[str, date], threading.Lock] = {}
 
 
-def _spot_spec(db: Session, u: str) -> tuple[str, str]:
+def _spot_spec(db: Session, u: str, expiry: date | None = None) -> tuple[str, str]:
+    """The underlying price the analytics use: the index, the NSE stock, or for a commodity the future that expiry's options are on."""
+    if _contracts(db, u, "FUT", COMMODITY_EXCHANGES):
+        f = future_for(db, u, expiry or date.today())
+        if f is not None and f.token:
+            return f.exchange, f.token
     if u in INDEX_UNDERLYINGS:
         _n, ex, tok = INDEX_BY_KEY[INDEX_UNDERLYINGS[u]]
         return ex, tok
     eq = db.scalar(select(Instrument).where(Instrument.exchange == "NSE", Instrument.symbol == u, Instrument.instrument_type == "EQ"))
     if not eq:
-        raise HTTPException(404, f"{u} has no cash market (commodity options are not analysed)")
+        raise HTTPException(404, f"{u} has no cash market")
     return eq.exchange, eq.token
 
 
@@ -73,9 +78,8 @@ def _pct(q) -> float | None:
 def summary(underlying: str, expiry: date = Query(...), _: User = Depends(current_user), db: Session = Depends(get_db)):
     u = underlying.upper()
     contracts = _expiry_contracts(db, u, expiry)
-    sp = _spot_spec(db, u)
-    futs = _contracts(db, u, "FUT")
-    fut = next((f for f in futs if f.expiry == expiry), futs[0] if futs else None)
+    sp = _spot_spec(db, u, expiry)
+    fut = future_for(db, u, expiry)
     try:
         q = pricing.get_quotes([sp, VIX] + ([(fut.exchange, fut.token)] if fut else []))
     except pricing.PriceUnavailable as e:
@@ -117,7 +121,7 @@ def summary(underlying: str, expiry: date = Query(...), _: User = Depends(curren
 
 def _build_history(db: Session, u: str, expiry: date) -> dict:
     contracts = _expiry_contracts(db, u, expiry)
-    sp = _spot_spec(db, u)
+    sp = _spot_spec(db, u, expiry)
     spot_q = pricing.get_quotes([sp]).get(sp)
     ref = atm_reference(db, u, expiry, spot_q.ltp if spot_q else None)
     atm, near = _window(contracts, float(ref) if ref is not None else None, WINDOW)
@@ -166,7 +170,7 @@ def _build_history(db: Session, u: str, expiry: date) -> dict:
     puts = [oi_series[(k, "PE")] for k in keys]
     pcr = ca.pcr_series(calls, puts, times)
 
-    session_start = (last_t // 86400) * 86400 + 9 * 3600 + 15 * 60
+    session_start = (last_t // 86400) * 86400 + 9 * 3600 + (0 if sp[0] in COMMODITY_EXCHANGES else 15 * 60)    # commodities open 09:00
     def rows_for(fn) -> list[dict]:
         out = []
         for k in near:

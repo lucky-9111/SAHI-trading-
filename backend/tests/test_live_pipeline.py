@@ -402,8 +402,8 @@ def test_mcx_intraday_squares_off_at_its_own_close(world):
         p.opened_at = ist(18, 0).astimezone(UTC)
         db.commit()
     assert paper.square_off_intraday(ist(15, 31).astimezone(UTC), lambda e, t: 1.0)[0] == []          # NSE is shut, MCX is not
-    assert paper.square_off_intraday(ist(23, 29).astimezone(UTC), lambda e, t: 1.0)[0] == []
-    assert paper.square_off_intraday(ist(23, 30).astimezone(UTC), lambda e, t: 1251.0)[0]
+    assert paper.square_off_intraday(ist(23, 54).astimezone(UTC), lambda e, t: 1.0)[0] == []      # US winter: MCX trades till 23:55
+    assert paper.square_off_intraday(ist(23, 55).astimezone(UTC), lambda e, t: 1251.0)[0]
 
 
 def test_restart_does_not_refill_or_reexit(world):
@@ -531,7 +531,7 @@ def test_futures_rollover_follows_the_next_month(world):
     b = Binding(Always(), world["acc"], "MCX", tf="5m", underlying="GOLD")
     assert b.resolve(ist(12, 0, day=(2026, 11, 27)).astimezone(UTC))[2] == "GOLD04DEC26FUT"
     assert b.resolve(ist(12, 0, day=(2026, 12, 4)).astimezone(UTC))[2] == "GOLD04DEC26FUT"           # expiry day, session still running
-    assert b.resolve(ist(23, 31, day=(2026, 12, 4)).astimezone(UTC))[2] == "GOLD05JAN27FUT"          # after its last session: next month
+    assert b.resolve(ist(23, 56, day=(2026, 12, 4)).astimezone(UTC))[2] == "GOLD05JAN27FUT"          # after its last session (23:55 in winter): next month
     assert b.resolve(ist(10, 0, day=(2026, 12, 7)).astimezone(UTC))[1] == "777"
 
 

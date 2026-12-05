@@ -17,7 +17,9 @@ import { useMarketStatus } from "../utils/marketStatus";
 import { displayName } from "../utils/names";
 import { uuid } from "../utils/uuid";
 
-interface Fno { underlying: string; is_index: boolean; spot: string | null; chart_symbol: string; chart_exchange: string; lot_size: number; option_expiries: string[] }
+interface Fno { underlying: string; is_index: boolean; spot: string | null; chart_symbol: string; chart_exchange: string; lot_size: number; option_expiries: string[]; spot_token?: string | null }
+/** A commodity (MCX, or NSE commodities: NCOM) is priced by its near-month future and trades in the commodity session. */
+const commodityOf = (f: Fno | null) => !!f && (f.chart_exchange === "MCX" || f.chart_exchange === "NCOM");
 interface ChainLeg extends OptLeg { volume?: number | null }
 interface Chain { spot: string | null; atm_strike: string | null; lot_size: number; rows: { strike: string; ce: ChainLeg | null; pe: ChainLeg | null }[] }
 interface Quote { symbol: string; exchange: string; token?: string; name?: string | null; ltp: string | null; prev_close: string | null; change: string | null; pct: string | null }
@@ -58,9 +60,9 @@ function useHeight<T extends HTMLElement>(): [React.RefObject<T | null>, number]
   return [ref, h];
 }
 
-/** Time left in the F&O session. It ticks every second on its own, so the charts around it do not re-render with it. */
-function SessionTimer() {
-  const session = useMarketStatus("NFO");
+/** Time left in the F&O (or commodity) session. It ticks every second on its own, so the charts around it do not re-render with it. */
+function SessionTimer({ exchange = "NFO" }: { exchange?: string }) {
+  const session = useMarketStatus(exchange);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const left = session?.is_open && session.session_end ? Math.max(0, Math.floor((parseTime(session.session_end).getTime() - now) / 1000)) : null;
@@ -199,7 +201,14 @@ export default function ScalperPage() {
     let stop = false;
     const load = () => {
       if (document.hidden) return;
-      if (fno.is_index) {
+      if (commodityOf(fno)) {          // a commodity: its near-month future's snapshot (the price the chain is quoted around)
+        api<{ ltp: number | null; prev_close: number | null }>(`/api/market/snapshot/${encodeURIComponent(fno.chart_symbol)}?exchange=${fno.chart_exchange}`).then((s) => {
+          if (stop || s.ltp == null) return;
+          const ch = s.prev_close ? s.ltp - s.prev_close : null;
+          setQuote({ symbol, exchange: fno.chart_exchange, token: fno.spot_token ?? undefined, ltp: String(s.ltp), prev_close: s.prev_close != null ? String(s.prev_close) : null,
+                     change: ch != null ? ch.toFixed(2) : null, pct: ch != null && s.prev_close ? ((ch / s.prev_close) * 100).toFixed(2) : null });
+        }).catch(() => {});
+      } else if (fno.is_index) {
         api<{ ltp: number | null; prev_close: number | null }>(`/api/market/snapshot/${symbol}?exchange=NSE`).then((s) => {
           if (stop || s.ltp == null) return;
           const ch = s.prev_close ? s.ltp - s.prev_close : null;
@@ -228,12 +237,16 @@ export default function ScalperPage() {
   const legOf = (k: Kind) => (row ? (k === "CE" ? row.ce : row.pe) : null);
   const topLeg = prefs.layout === "callput" ? legOf("CE") : null;
   const bottomLeg = prefs.layout === "callput" ? legOf("PE") : legOf(kind);
-  const legLabel = (l: ChainLeg | null) => (l && strike ? `${symbol} ${expiryText(expiry)} ${strikeText(strike)}` : "—");
+  // the exchange's own symbol: an NSE commodity is kept as CRUDEOILNSE here (apart from MCX CRUDEOIL) but trades as CRUDEOIL
+  const tradeSymbol = fno?.chart_exchange === "NCOM" ? symbol.replace(/NSE$/, "") : symbol;
+  const legLabel = (l: ChainLeg | null) => (l && strike ? `${tradeSymbol} ${expiryText(expiry)} ${strikeText(strike)}` : "—");
   const legs = useMemo(() => [topLeg, bottomLeg].filter((l): l is ChainLeg => !!l), [topLeg, bottomLeg]);
   const liveLegs = useLiveRows(legs);
   const liveOf = (l: ChainLeg | null) => (l ? liveLegs.find((x) => x.symbol === l.symbol) ?? l : null);
 
-  const underlyingName = fno ? (fno.is_index ? displayName(symbol) : liveQuote?.name ?? displayName(symbol)) : symbol;
+  const isCommodity = commodityOf(fno);
+  const tradeUrl = `/trade?symbol=${encodeURIComponent(symbol)}&exchange=${isCommodity ? fno!.chart_exchange : "NSE"}`;
+  const underlyingName = fno ? (fno.is_index || isCommodity ? displayName(symbol) : liveQuote?.name ?? displayName(symbol)) : symbol;
 
   // super alerts: checked against live prices while the app is open (one-shot)
   const alertKeys = useMemo(() => alerts.map((a) => a.key), [alerts]);
@@ -327,7 +340,7 @@ export default function ScalperPage() {
   };
   const underCard = fno && (
     <ChartCard key="top"
-               title={underlyingName} onTitle={() => nav(`/trade?symbol=${encodeURIComponent(symbol)}&exchange=NSE`)}
+               title={underlyingName} onTitle={() => nav(tradeUrl)}
                price={liveQuote?.ltp != null ? Number(liveQuote.ltp) : fno.spot != null ? Number(fno.spot) : null}
                change={liveQuote?.change != null ? Number(liveQuote.change) : null} pct={liveQuote?.pct != null ? Number(liveQuote.pct) : null}
                right={<>
@@ -364,9 +377,9 @@ export default function ScalperPage() {
       {/* header pills */}
       <div className="shrink-0 relative h-[64px] lg:h-[68px] pt-safe">
         <div className="h-full flex items-center gap-2 overflow-x-auto no-scrollbar pl-3 pr-16">
-          <RoundBtn label="Close" onClick={() => (history.length > 1 ? nav(-1) : nav(`/trade?symbol=${symbol}&exchange=NSE`))}><X size={22} strokeWidth={1.8} /></RoundBtn>
+          <RoundBtn label="Close" onClick={() => (history.length > 1 ? nav(-1) : nav(tradeUrl))}><X size={22} strokeWidth={1.8} /></RoundBtn>
           <RoundBtn label="Rotate layout" onClick={() => setLandscape(!landscape)}><RefreshCcw size={18} strokeWidth={1.8} className={landscape ? "rotate-90" : ""} /></RoundBtn>
-          <Pill cls="tabular-nums"><SessionTimer /></Pill>
+          <Pill cls="tabular-nums"><SessionTimer exchange={isCommodity ? "MCX" : "NFO"} /></Pill>
           <Pill onClick={() => openSheet("positions")}>P&amp;L <span className={pnl != null ? (pnl < 0 ? "text-down" : "text-up") : ""}>{pnl != null ? inr(pnl).replace(".00", "") : "—"}</span></Pill>
           <Pill onClick={() => openSheet("positions")}>Positions</Pill>
           <Pill onClick={() => openSheet("orders")}>Orders</Pill>

@@ -56,7 +56,7 @@ export default function TradePage() {
   const nav = useNavigate();
   const stockUrl = `/trade?symbol=${encodeURIComponent(symbol ?? "")}&exchange=${exchange}`;
   const { accounts, accountId } = useAuth();
-  const isCommodity = exchange === "MCX";
+  const isCommodity = exchange === "MCX" || exchange === "NCOM";    // NCOM: NSE commodities (CRUDEOILNSE)
   const isIndexU = !!symbol && INDEX_NAMES.includes(symbol);   // NIFTY, BANKNIFTY... (not tradable itself)
   const isStock = !!symbol && !isIndexU && !isCommodity;
 
@@ -232,7 +232,7 @@ export default function TradePage() {
           ? futChange != null && <span className={`text-[14.5px] lg:text-[19px] truncate ${pnlClass(futChange)}`}>{changeText(futChange.toFixed(2), futPct != null ? futPct.toFixed(2) : null)}</span>
           : isStock ? liveQuote && <span className={`text-[14.5px] lg:text-[19px] truncate ${pnlClass(liveQuote.change ?? 0)}`}>{changeText(liveQuote.change, liveQuote.pct)}</span>
             : idxChange != null && <span className={`text-[14.5px] lg:text-[19px] truncate ${pnlClass(idxChange)}`}>{changeText(idxChange.toFixed(2), idxPct!.toFixed(2))}</span>}
-        <span className="text-muted text-[14px] lg:text-[15px] shrink-0">{isCommodity ? "MCX" : futureMode ? "NSE" : isIndexU ? "Index" : exchange}</span>
+        <span className="text-muted text-[14px] lg:text-[15px] shrink-0">{isCommodity ? (exchange === "NCOM" ? "NSE" : "MCX") : futureMode ? "NSE" : isIndexU ? "Index" : exchange}</span>
       </div>
     </div>
   );
@@ -249,7 +249,7 @@ export default function TradePage() {
       <div className="lg:grid lg:grid-cols-[1fr_360px] lg:gap-5 lg:items-start">
         <div className="min-w-0">
           {/* spot: the live tick; without one (feed down) the chain's own spot, reloaded every 15 s */}
-          <OptionChainScreen underlying={fno.underlying} title={isIndexU ? displayName(symbol) : symbol} venue="NSE"
+          <OptionChainScreen underlying={fno.underlying} title={isIndexU || isCommodity ? displayName(symbol) : symbol} venue={isCommodity ? exchange : "NSE"}
                              spot={isStock ? (liveQuote?.ltp != null ? Number(liveQuote.ltp) : null) : spotLive.fresh && spotLive.tick ? spotLive.tick.ltp : null}
                              change={isStock && liveQuote?.change != null ? Number(liveQuote.change) : null}
                              pct={isStock && liveQuote?.pct != null ? Number(liveQuote.pct) : null}

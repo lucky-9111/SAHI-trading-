@@ -25,7 +25,7 @@ class PriceQuote:
     market_open: bool
 
 
-SESSIONS = {"MCX": (dtime(9, 0), dtime(23, 30))}   # everything else trades 09:15-15:30
+SESSIONS = {"MCX": (dtime(9, 0), dtime(23, 55))}   # everything else trades 09:15-15:30 (the calendar decides the real hours)
 DEFAULT_SESSION = (dtime(9, 15), dtime(15, 30))
 
 

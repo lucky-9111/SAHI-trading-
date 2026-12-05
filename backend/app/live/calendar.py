@@ -1,6 +1,6 @@
 """Market calendar: which exchange is open at which moment.
 
-Base sessions (IST): NSE / NFO 09:15-15:30, BSE 09:15-15:30, MCX 09:00-23:30 (23:55 while US daylight saving time is in force).
+Base sessions (IST): NSE / NFO 09:15-15:30, BSE 09:15-15:30, MCX 09:00-23:55 (23:30 while US daylight saving time is in force).
 Exceptions live in the `market_calendar` table and are read with a one-minute cache, so they can be edited without a deploy:
   holiday   -> closed all day, also on a weekday
   special   -> a session with its own start / end (Muhurat, Budget Sunday), also on a weekend
@@ -18,7 +18,7 @@ NY = ZoneInfo("America/New_York")
 UTC = dt.timezone.utc
 
 _BASE = {"NSE": (dt.time(9, 15), dt.time(15, 30)), "BSE": (dt.time(9, 15), dt.time(15, 30)), "MCX": (dt.time(9, 0), dt.time(23, 30))}
-_ALIAS = {"NFO": "NSE", "BFO": "BSE", "CDS": "NSE"}
+_ALIAS = {"NFO": "NSE", "BFO": "BSE", "CDS": "NSE", "NCOM": "MCX"}    # NSE commodities keep MCX hours
 _CACHE_S = 60.0
 _cache: dict[tuple[str, str], dict] | None = None
 _cache_at = 0.0
@@ -65,9 +65,10 @@ def _t(s: str) -> dt.time:
 
 
 def mcx_close(day: dt.date) -> dt.time:
-    """MCX trades until 23:55 while the US is on daylight saving time, otherwise until 23:30."""
+    """MCX trades until 23:30 while the US is on daylight saving time, otherwise (US winter) until 23:55: SAHI's MCX candles of
+    4 December 2026 run to 23:50-23:55."""
     noon_ny = dt.datetime.combine(day, dt.time(12, 0), tzinfo=NY)
-    return dt.time(23, 55) if noon_ny.dst() else dt.time(23, 30)
+    return dt.time(23, 30) if noon_ny.dst() else dt.time(23, 55)
 
 
 def session(exchange: str, day: dt.date) -> tuple[dt.time, dt.time] | None:

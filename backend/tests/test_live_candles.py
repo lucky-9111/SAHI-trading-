@@ -153,12 +153,12 @@ def test_calendar_weekend_holiday_late_open_special():
 
 
 def test_mcx_close_follows_us_dst():
-    assert calendar.mcx_close(dt.date(2026, 7, 15)) == dt.time(23, 55)            # US daylight saving time
-    assert calendar.mcx_close(dt.date(2026, 12, 15)) == dt.time(23, 30)
-    assert calendar.mcx_close(dt.date(2026, 3, 5)) == dt.time(23, 30)             # US clocks move forward on 8 March 2026
-    assert calendar.mcx_close(dt.date(2026, 3, 10)) == dt.time(23, 55)
-    assert calendar.mcx_close(dt.date(2026, 10, 30)) == dt.time(23, 55)           # still daylight saving time ...
-    assert calendar.mcx_close(dt.date(2026, 11, 2)) == dt.time(23, 30)            # ... until the clocks go back on 1 November 2026
+    assert calendar.mcx_close(dt.date(2026, 7, 15)) == dt.time(23, 30)            # US daylight saving time
+    assert calendar.mcx_close(dt.date(2026, 12, 15)) == dt.time(23, 55)
+    assert calendar.mcx_close(dt.date(2026, 3, 5)) == dt.time(23, 55)             # US clocks move forward on 8 March 2026
+    assert calendar.mcx_close(dt.date(2026, 3, 10)) == dt.time(23, 30)
+    assert calendar.mcx_close(dt.date(2026, 10, 30)) == dt.time(23, 30)           # still daylight saving time ...
+    assert calendar.mcx_close(dt.date(2026, 11, 2)) == dt.time(23, 55)            # ... until the clocks go back on 1 November 2026
 
 
 def test_next_close_rolls_over_weekend():

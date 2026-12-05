@@ -72,7 +72,7 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
 }) {
   const nav = useNavigate();
   const { accountId } = useAuth();
-  const session = useMarketStatus(venue === "BSE" ? "BFO" : "NFO");     // the red "live" dot on Options analytics shows only while F&O trades
+  const session = useMarketStatus(venue === "BSE" ? "BFO" : venue === "MCX" || venue === "NCOM" ? "MCX" : "NFO");     // the red "live" dot on Options analytics shows only while F&O trades
   const [expiry, setExpiry] = useState(expiries[0] ?? "");
   const [chain, setChain] = useState<Chain | null>(null);
   const [error, setError] = useState("");
@@ -245,7 +245,7 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
           <div className="flex items-baseline gap-1.5 whitespace-nowrap">
             <span className="text-[15.5px] lg:text-[19px] font-medium">{spotNow != null ? spotNow.toFixed(2) : "—"}</span>
             {change != null && pct != null && <span className={`text-[11.5px] lg:text-[16px] font-medium ${pnlClass(change)}`}>{change > 0 ? "+" : ""}{change.toFixed(2)} ({Math.abs(pct).toFixed(2)}%)</span>}
-            <span className="text-[12px] lg:text-[16px] text-ink">{venue}</span>
+            <span className="text-[12px] lg:text-[16px] text-ink">{venue === "NCOM" ? "NSE" : venue}</span>
           </div>
         </div>
         <div className="shrink-0 flex items-center gap-2 pr-1">

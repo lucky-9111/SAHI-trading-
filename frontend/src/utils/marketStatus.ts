@@ -31,7 +31,7 @@ export function useMarketStatus(exchange = "NSE"): MarketSession | null {
   }, []);
   const ex = exchange.toUpperCase();
   const rows = s?.exchanges ?? [];
-  return rows.find((r) => r.exchange === ex) ?? rows.find((r) => r.exchange === ({ BFO: "BSE", CDS: "NSE" } as Record<string, string>)[ex]) ?? rows[0] ?? null;
+  return rows.find((r) => r.exchange === ex) ?? rows.find((r) => r.exchange === ({ BFO: "BSE", CDS: "NSE", NCOM: "MCX" } as Record<string, string>)[ex]) ?? rows[0] ?? null;
 }
 
 export function refreshMarketStatus() { load(); }

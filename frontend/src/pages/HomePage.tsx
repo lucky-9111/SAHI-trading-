@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import AreaChart from "../charts/AreaChart";
 import { ChartArt } from "../components/art";
 import CreateAccount from "../components/CreateAccount";
+import CommoditiesTab from "./CommoditiesTab";
 import { ContractRow, INDEX_TRADE, IndexCard, StockRow, trendLabel, type ContractQuote, type IndexRow, type QuoteRow } from "../components/market";
 import { openSearch } from "../components/search";
 import { Chip, EmptyState, Flash, Segmented, Skeleton, Tabs, ViewAll } from "../components/ui";
@@ -14,23 +15,10 @@ import { inr, pnlClass, price } from "../utils/format";
 import { keyOfPosition, liveKpis, type LiveKpis } from "../utils/liveKpi";
 import { useLiveLtps, useLiveRows, useLiveTick, useOrdersChanged } from "../utils/liveSocket";
 import { displayName, readRecent } from "../utils/names";
+import { usePolled } from "../utils/usePolled";
 
 type Tab = "fno" | "stocks" | "commodities" | "ipo" | "research" | "etfs";
 const TAB_KEY = "sahi_home_tab";
-
-function usePolled<T>(path: string | null, ms: number): { data: T | null; error: string } {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (!path) return;
-    let stop = false;
-    const load = () => { if (document.hidden) return; api<T>(path).then((d) => { if (!stop) { setData(d); setError(""); } }).catch((e) => { if (!stop) setError(e.message); }); };
-    load();
-    const t = setInterval(load, ms);
-    return () => { stop = true; clearInterval(t); };
-  }, [path, ms]);
-  return { data, error };
-}
 
 function ErrorNote({ text }: { text: string }) {
   return <div role="alert" className="mx-4 lg:mx-0 my-4 rounded-2xl bg-sellbg/60 px-4 py-3 text-[14px] lg:text-[15px] text-sell">Market data unavailable: {text}</div>;
@@ -247,27 +235,6 @@ function FnoTab() {
         {!fno.data ? <Skeleton rows={4} /> : stkFut.map((r) => <ContractRow key={r.contract} r={r} />)}
       </section>
     </div>
-  );
-}
-
-/* ---------------------------------------------------------------- Commodities tab */
-function CommoditiesTab() {
-  const raw = usePolled<{ items: ContractQuote[]; market_open: boolean }>("/api/market/commodities", 15000);
-  const items = useLiveRows(raw.data?.items ?? []);
-  const [all, setAll] = useState(false);
-  return (
-    <section className="pt-7 px-4 lg:px-0">
-      <div className="flex items-center justify-between mb-2">
-        <h2 className="h2">Top Traded Commodity</h2>
-        <span className={`rounded-full border border-line px-4 py-2 text-[13px] lg:text-[14px] ${raw.data?.market_open ? "text-up" : "text-muted"}`}>
-          {raw.data ? (raw.data.market_open ? "MCX open" : "MCX closed") : "MCX"}
-        </span>
-      </div>
-      {raw.error && !raw.data ? <ErrorNote text={raw.error} /> : !raw.data ? <Skeleton rows={6} /> :
-        (all ? items : items.slice(0, 8)).map((r) => <ContractRow key={r.contract} r={r} icon />)}
-      {items.length > 8 && <ViewAll label={all ? "Show less" : "View all"} onClick={() => setAll(!all)} />}
-      <p className="text-[12px] lg:text-[13px] text-muted pb-6 pt-2">Nearest-expiry future of each commodity. Gold is quoted per 10 g (1 lot of GOLD = 100 units).</p>
-    </section>
   );
 }
 

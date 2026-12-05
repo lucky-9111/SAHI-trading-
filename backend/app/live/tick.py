@@ -12,7 +12,7 @@ IST = calendar.IST
 UTC = calendar.UTC
 
 STREAM_EXCHANGES = frozenset({"NSE", "NFO", "BSE", "BFO"})   # SAHI's tick stream
-POLLED_EXCHANGES = frozenset({"MCX"})                       # quoted over REST only: the receiver polls them
+POLLED_EXCHANGES = frozenset({"MCX", "NCOM"})               # quoted over REST only: the receiver polls them (NCOM: NSE commodities)
 FEED_EXCHANGES = STREAM_EXCHANGES | POLLED_EXCHANGES
 GRACE_AFTER_CLOSE_S = 30.0       # the last prints of a session carry a timestamp a few seconds after the close
 

@@ -99,8 +99,10 @@ def chart_target(inst: Instrument) -> dict:
     """Where the 'Chart' button should open: the stock itself, or the underlying for an F&O contract."""
     if inst.instrument_type == "EQ":
         return {"chart_symbol": inst.symbol, "chart_exchange": inst.exchange}
-    if inst.exchange == "MCX":      # commodities have no spot index: chart the contract itself
-        return {"chart_symbol": inst.symbol, "chart_exchange": "MCX"}
+    if inst.exchange in ("MCX", "NCOM") and inst.instrument_type == "OPT":   # a commodity option: its commodity's page
+        return {"chart_symbol": inst.underlying or inst.symbol, "chart_exchange": inst.exchange}
+    if inst.exchange in ("MCX", "NCOM"):      # commodities have no spot index: chart the contract itself
+        return {"chart_symbol": inst.symbol, "chart_exchange": inst.exchange}
     out = {"chart_symbol": inst.underlying or inst.symbol, "chart_exchange": "NSE"}
     if inst.instrument_type == "FUT":   # open the contract's own chart (where its entry / SL lines are drawn)
         out["chart_fut"] = inst.symbol
