@@ -46,7 +46,16 @@ async def lifespan(_: FastAPI):
     if not os.environ.get("DISABLE_AUTO_SYNC"):
         from app.trading import span
 
-        span.start(stop)  # NSE SPAN risk parameters for hedged F&O margin (cached on disk, refreshed through the day)
+        def remark():                     # blocked F&O margin follows each SPAN file, like a broker's daily re-mark
+            from app.database.session import SessionLocal
+            from app.trading import engine as trading_engine
+
+            with SessionLocal() as db:
+                n = trading_engine.remark_margins(db)
+            if n:
+                logging.getLogger(__name__).info("re-marked F&O margin of %d account/underlying groups to the new SPAN file", n)
+
+        span.start(stop, on_change=remark)  # NSE SPAN risk parameters for hedged F&O margin (cached on disk, refreshed through the day)
     if not os.environ.get("DISABLE_ENGINE"):
         from app.trading import poller
 

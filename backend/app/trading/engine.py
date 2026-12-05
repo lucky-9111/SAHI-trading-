@@ -632,6 +632,43 @@ def _rebalance_margin(db: Session, account: TradingAccount, inst: Instrument, le
     margin.apply_alloc(p)
 
 
+def remark_margins(db: Session) -> int:
+    """Re-mark the margin blocked on every open NSE F&O position to today's SPAN requirement, as a broker re-marks margin each day:
+    an excess (e.g. a position blocked under the old flat 15% rule before hedged margin existed, or a richer older SPAN file) goes
+    back to the balance; a rise is blocked when the cash is there (else logged and left, as after an exit). Run when a SPAN file
+    is loaded. Without it the basket / order preview and the balance disagree with the exchange's margin. Returns groups changed."""
+    groups = db.execute(select(Position.account_id, Instrument.underlying).join(Instrument, Instrument.id == Position.instrument_id)
+                        .where(Position.status == "OPEN", Position.quantity > 0, Instrument.exchange == "NFO",
+                               Instrument.instrument_type.in_(("FUT", "OPT")), Instrument.underlying.is_not(None))
+                        .distinct()).all()
+    changed = 0
+    for account_id, underlying in groups:
+        with lock:
+            try:
+                p = margin.rebalance(db, account_id, underlying)
+                if p is None:                        # SPAN has no data for this group: keep what is blocked
+                    continue
+                if abs(p.delta) >= Decimal("0.01"):
+                    account = db.get(TradingAccount, account_id)
+                    what = "blocked" if p.delta > 0 else "released"
+                    try:
+                        acct.post_entry(db, account, "MARGIN_ADJUST", -p.delta,
+                                        f"{underlying} margin {what}: re-marked to NSE SPAN margin")
+                    except acct.LedgerError:
+                        log.warning("account %s: %s SPAN margin rises by %s but cash is short; left as it was",
+                                    account_id, underlying, p.delta)
+                        db.rollback()
+                        continue
+                    log.info("account %s: %s margin re-marked to SPAN, %s %s", account_id, underlying, what, abs(p.delta))
+                    changed += 1
+                margin.apply_alloc(p)
+                db.commit()
+            except Exception:  # noqa: BLE001 (one account's data must never stop the others)
+                db.rollback()
+                log.exception("margin re-mark failed for account %s %s", account_id, underlying)
+    return changed
+
+
 def modify_position(db: Session, pos: Position, stop_loss: Decimal | None, target: Decimal | None,
                     clear_sl: bool, clear_target: bool, ref_price: Decimal) -> Position:
     with lock:

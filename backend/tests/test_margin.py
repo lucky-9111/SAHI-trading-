@@ -321,6 +321,165 @@ def test_order_preview_uses_portfolio_margin(client, auth, acct, chain):  # noqa
     assert not any("approximate" in w or "conservative" in w for w in p["warnings"])
 
 
+# ---------------------------------------------------------------------------------------------------------------- legacy blocked margin
+PUT_SPREAD = [{"symbol": "NIFTY08DEC2625700PE", "side": "SELL", "quantity": LOT * 3},
+              {"symbol": "NIFTY08DEC2625500PE", "side": "BUY", "quantity": LOT * 3}]
+LONG_CALL = [{"symbol": "NIFTY08DEC2626000CE", "side": "BUY", "quantity": LOT}]
+
+
+def _legacy_positions(client, auth, acct):  # noqa: F811
+    """Open a 3-lot bull put spread while the SPAN file is unavailable (as before hedged margin existed): the sold put blocks the
+    old flat 15% of strike x quantity, far more than its hedged SPAN margin. Then today's SPAN file is back."""
+    span.store.clear()
+    r = client.post(f"/api/accounts/{acct}/basket/orders", json={"legs": PUT_SPREAD, "basket_id": "old"}, headers=auth)
+    assert r.status_code == 201 and r.json()["stopped"] is None, r.text
+    span.store.install({"NIFTY": _underlying()}, TODAY)
+    pos = positions(client, auth, acct)
+    legs = [margin.Leg(opt(int(p["symbol"][-7:-2]), p["symbol"][-2:]), p["side"], p["quantity"], D(p["avg_price"])) for p in pos]
+    stored = sum(D(p["invested_amount"]) for p in pos)
+    assert stored - req(legs)[0] > D("200000")                  # Rs 2.5 lakh+ over-blocked compared with SPAN
+    return legs, stored
+
+
+def test_old_blocked_positions_never_make_req_margin_negative(client, auth, acct, chain):  # noqa: F811
+    """The client's bug: a 1-lot long option showed Req margin -Rs 4,02,57,655 because the stale blocked amount was subtracted."""
+    held, stored = _legacy_positions(client, auth, acct)
+    m = bm(client, auth, acct, LONG_CALL).json()
+    premium = D(str(LTP[("20261208", "C", 26000)])) * LOT
+    new = [margin.Leg(opt(26000, "CE"), "BUY", LOT, D(str(LTP[("20261208", "C", 26000)])))]
+    assert req(held + new)[0] - stored < 0                      # what the old code showed: hugely negative
+    assert D(m["margin_to_block"]) == max(D(0), req(held + new)[0] - req(held)[0])
+    assert D(0) <= D(m["margin_to_block"]) <= premium * D("1.01")
+    assert D(m["funds_needed"]) == D(m["margin_to_block"]) + D(m["charges"]) > 0
+    assert m["sufficient"] and D(m["required_margin"]) == q(req(new)[0])
+
+    # the same basket on an account with nothing open (the other client) gives the premium: both now agree
+    assert D(m["required_margin"]) >= premium
+
+    # the single-order preview too
+    body = {**LONG_CALL[0], "exchange": "NFO", "order_type": "MARKET", "product": "NRML"}
+    pv = client.post(f"/api/accounts/{acct}/orders/preview", json=body, headers=auth).json()
+    assert D(pv["required_funds"]) - D(pv["entry_charges"]) == D(m["margin_to_block"])
+    assert not pv["errors"]
+
+
+def test_hedge_of_an_open_position_and_closing_it(client, auth, acct, chain):  # noqa: F811
+    _legacy_positions(client, auth, acct)
+    close = [{"symbol": "NIFTY08DEC2625700PE", "side": "BUY", "quantity": LOT * 3}]       # buying back the sold put
+    m = bm(client, auth, acct, close).json()
+    assert D(m["margin_to_block"]) == 0 and D(m["funds_needed"]) == D(m["charges"])
+    sell_more = [{"symbol": "NIFTY08DEC2625700PE", "side": "SELL", "quantity": LOT}]       # one more naked put lot
+    m2 = bm(client, auth, acct, sell_more).json()
+    naked = req([leg(25700, "PE", "SELL")])[0]
+    assert D(0) < D(m2["margin_to_block"]) <= naked * D("1.01")
+
+
+def test_span_remark_releases_old_excess_once(client, auth, acct, chain):  # noqa: F811
+    from app.trading import engine
+
+    held, stored = _legacy_positions(client, auth, acct)
+    before = balance(client, auth, acct)
+    pre = bm(client, auth, acct, LONG_CALL).json()
+    with SessionLocal() as db:
+        assert engine.remark_margins(db) == 1
+    pos = positions(client, auth, acct)
+    now_blocked = sum(D(p["invested_amount"]) for p in pos)
+    assert now_blocked == req(held)[0]                                          # blocked = today's SPAN margin
+    assert balance(client, auth, acct) == before + (stored - now_blocked)       # the excess is back in the balance
+    with SessionLocal() as db:
+        assert engine.remark_margins(db) == 0                                   # idempotent
+    assert balance(client, auth, acct) == before + (stored - now_blocked)
+    post = bm(client, auth, acct, LONG_CALL).json()
+    assert post["margin_to_block"] == pre["margin_to_block"]                    # the preview does not depend on the re-mark
+
+    # placing it now blocks exactly what the preview said
+    r = client.post(f"/api/accounts/{acct}/basket/orders", json={"legs": LONG_CALL, "basket_id": "n1"}, headers=auth)
+    assert r.status_code == 201 and r.json()["stopped"] is None
+    assert balance(client, auth, acct) == before + (stored - now_blocked) - D(post["funds_needed"])
+
+
+ALL = CONTRACTS + [(25700, "CE")]
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_random_open_positions_and_baskets_10_rounds(seed, client, auth, acct, chain):  # noqa: F811
+    """10 random accounts: positions opened under the old flat rule or under SPAN, then random baskets. Every round checks the preview
+    against an independent calculation, then re-marks, places the basket and checks the ledger to the paisa."""
+    import random
+
+    from app.trading import engine
+
+    rnd = random.Random(seed)
+    contracts = sorted(set(ALL))
+    held_spec = rnd.sample(contracts, rnd.randint(1, 2))
+    legacy = rnd.random() < 0.7
+    if legacy:
+        span.store.clear()
+    for n, (k, t) in enumerate(held_spec):
+        side = rnd.choice(["BUY", "SELL"])
+        body = {"symbol": f"NIFTY08DEC26{k}{t}", "side": side, "quantity": LOT, "exchange": "NFO", "order_type": "MARKET",
+                "product": "NRML"}
+        r = client.post(f"/api/accounts/{acct}/orders", json=body, headers=auth)
+        assert r.status_code == 201, r.text
+    span.store.install({"NIFTY": _underlying()}, TODAY)
+
+    pos = positions(client, auth, acct)
+    held = [margin.Leg(opt(int(p["symbol"][-7:-2]), p["symbol"][-2:]), p["side"], p["quantity"], D(p["avg_price"])) for p in pos]
+    by_sym = {p["symbol"]: p["side"] for p in pos}
+    for _round in range(3):
+        spec = rnd.sample(contracts, rnd.randint(1, 4))
+        basket = [{"symbol": f"NIFTY08DEC26{k}{t}", "side": rnd.choice(["BUY", "SELL"]), "quantity": LOT * rnd.randint(1, 2)}
+                  for k, t in spec]
+        m = bm(client, auth, acct, basket).json()
+        assert m["status"] == "OK", m
+        new = [margin.Leg(opt(int(b["symbol"][-7:-2]), b["symbol"][-2:]), b["side"], b["quantity"],
+                          D(str(LTP[("20261208", b["symbol"][-2], int(b["symbol"][-7:-2]))]))) for b in basket]
+        want = max(D(0), req(_same(held + new))[0] - req(_same(held))[0])
+        assert D(m["margin_to_block"]) == want >= 0, (seed, basket)
+        assert D(m["funds_needed"]) == D(m["margin_to_block"]) + D(m["charges"])
+        assert D(m["required_margin"]) == req(_same(new))[0]
+        if len(basket) == 1:
+            pv = client.post(f"/api/accounts/{acct}/orders/preview", json={**basket[0], "exchange": "NFO", "order_type": "MARKET",
+                                                                           "product": "NRML"}, headers=auth).json()
+            if by_sym.get(basket[0]["symbol"]) in (None, basket[0]["side"]):          # not a reducing order
+                assert D(pv["required_funds"]) - D(pv["entry_charges"]) == want, (seed, basket)
+
+    with SessionLocal() as db:
+        engine.remark_margins(db)
+    assert sum(D(p["invested_amount"]) for p in positions(client, auth, acct)) == req(_same(held))[0]
+    with SessionLocal() as db:
+        assert engine.remark_margins(db) == 0
+
+    # place a basket that does not touch an open contract from the other side, and check the ledger
+    free = [c for c in contracts if f"NIFTY08DEC26{c[0]}{c[1]}" not in by_sym]
+    if not free:
+        return
+    spec = rnd.sample(free, rnd.randint(1, len(free)))
+    basket = [{"symbol": f"NIFTY08DEC26{k}{t}", "side": rnd.choice(["BUY", "SELL"]), "quantity": LOT} for k, t in spec]
+    m = bm(client, auth, acct, basket).json()
+    if not m["sufficient"]:
+        return
+    bal = balance(client, auth, acct)
+    r = client.post(f"/api/accounts/{acct}/basket/orders", json={"legs": basket, "basket_id": f"r{seed}"}, headers=auth)
+    assert r.status_code == 201 and r.json()["stopped"] is None, r.text
+    new = [margin.Leg(opt(int(b["symbol"][-7:-2]), b["symbol"][-2:]), b["side"], b["quantity"],
+                      D(str(LTP[("20261208", b["symbol"][-2], int(b["symbol"][-7:-2]))]))) for b in basket]
+    moved = req(_same(held + new))[0] - req(_same(held))[0]          # the real change of the portfolio margin (negative = release)
+    assert bal - balance(client, auth, acct) == moved + D(m["charges"])
+    assert bal - balance(client, auth, acct) <= D(m["funds_needed"])      # never more than the preview said
+    assert sum(D(p["invested_amount"]) for p in positions(client, auth, acct)) == req(_same(held + new))[0]
+
+
+def _same(legs):
+    """One Instrument object per contract, so the same contract nets out as it does in the app (ids come from the symbol)."""
+    seen: dict = {}
+    out = []
+    for lg in legs:
+        inst = seen.setdefault(lg.inst.symbol, lg.inst)
+        out.append(margin.Leg(inst, lg.side, lg.qty, lg.price))
+    return out
+
+
 # ---------------------------------------------------------------------------------------------------------------- SPAN file
 RA = "".join(f"<a>{v}</a>" for v in [1.0] * 14 + [2.0, -2.0])
 SPN = f"""<?xml version="1.0"?>

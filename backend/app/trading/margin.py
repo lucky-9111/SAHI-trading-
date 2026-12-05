@@ -264,7 +264,19 @@ def position_legs(db: Session, account_id: int, underlying: str, exchange: str =
 
 
 def blocked(legs: list[Leg]) -> Decimal:
+    """What the ledger has blocked on these legs' positions (stored, so it may be from an older SPAN file or the old flat rule)."""
     return q2(sum((lg.ref.invested_amount for lg in legs if isinstance(lg.ref, Position)), Decimal(0)))
+
+
+def added_margin(held: list[Leg], new: list[Leg], spots: dict | None = None, today: date | None = None) -> Decimal:
+    """Margin the new legs add to what is already open: requirement(open + new) - requirement(open), both calculated now from the
+    same SPAN file and spots, never below zero. This is the "Req margin" of a basket or an order. It never uses the stored blocked
+    amounts: a position blocked under the old flat rule (or an older SPAN file) would otherwise make it hugely negative."""
+    if not held:
+        return requirement(new, today, spots)[0]
+    after = requirement(held + new, today, spots)[0]
+    before = requirement(held, today, spots)[0]
+    return max(Decimal(0), q2(after - before))
 
 
 @dataclass
@@ -275,6 +287,7 @@ class Plan:
     delta: Decimal
     alloc: list = field(default_factory=list)     # (leg, amount) for every leg, the new / grown position included
     note: str | None = None
+    added: Decimal | None = None                  # margin this order adds to what is open (both from today's SPAN), never < 0
 
 
 def plan(db: Session, legs: list[Leg], today: date | None = None) -> Plan:
@@ -300,6 +313,7 @@ def fill_plan(db: Session, account_id: int, inst: Instrument, side: str, product
     if not applies(inst) or not inst.underlying:
         return None
     legs = position_legs(db, account_id, inst.underlying, inst.exchange, exclude_id=pos.id if pos else None)
+    before = position_legs(db, account_id, inst.underlying, inst.exchange)        # what is open now, the grown position included
     if pos is not None:
         total_qty = pos.quantity + qty
         avg = q2((pos.entry_value + price * qty) / total_qty)
@@ -307,7 +321,11 @@ def fill_plan(db: Session, account_id: int, inst: Instrument, side: str, product
     else:
         legs.append(Leg(inst, side, qty, price, product, ref="new"))
     p = plan(db, legs)                      # delta counts what is already blocked, the grown position's old margin included
-    return p if p.source == "NSE_SPAN" else None
+    if p.source != "NSE_SPAN":
+        return None
+    prior = requirement(before, None, {inst.underlying: live_spot(db, inst.underlying)})[0] if before else Decimal(0)
+    p.added = max(Decimal(0), q2(p.required - prior))
+    return p
 
 
 def rebalance(db: Session, account_id: int, underlying: str, exchange: str = "NFO") -> Plan | None:

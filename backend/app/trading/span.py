@@ -424,13 +424,24 @@ class SpanStore:
 store = SpanStore()
 
 
-def start(stop: threading.Event) -> threading.Thread:
-    """Load the cached file, then keep it current in the background."""
+def start(stop: threading.Event, on_change=None) -> threading.Thread:
+    """Load the cached file, then keep it current in the background. `on_change()` runs after the cached file is loaded and after
+    every newer file (the app re-marks the blocked F&O margin to it)."""
+    def changed():
+        if on_change is None:
+            return
+        try:
+            on_change()
+        except Exception:  # noqa: BLE001
+            log.exception("SPAN change hook failed")
+
     def loop():
-        store.load_cached()
+        if store.load_cached():
+            changed()
         while not stop.is_set():
             try:
-                store.refresh()
+                if store.refresh():
+                    changed()
             except Exception:  # noqa: BLE001
                 log.exception("NSE SPAN refresh failed")
             stop.wait(REFRESH_S)

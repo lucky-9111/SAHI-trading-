@@ -150,15 +150,15 @@ def evaluate(db: Session, acc: TradingAccount, body: BasketIn) -> dict:
     sum_ind = q2(sum(individual, Decimal(0)))
     total_charges = q2(sum(charges, Decimal(0)))
 
-    # what the account would actually block: the basket together with what is already open in these underlyings
+    # "Req margin": what the basket adds to what is already open in these underlyings, both sides calculated now from the same SPAN
+    # file (a hedge of an open position adds less, never below zero). The stored blocked amounts are NOT used here: positions blocked
+    # under the old flat rule or an older SPAN file made this hugely negative (-Rs 4 crore for a Rs 1,073 long put).
     held = [lg for c in codes for lg in margin.position_legs(db, acc.id, c)]
-    if held:
-        with_pos, _g = margin.requirement(held + legs, spots=spots)
-        to_block = q2(with_pos - margin.blocked(held))
-    else:
-        to_block = total
+    to_block = margin.added_margin(held, legs, spots) if held else total
     need = q2(to_block + total_charges)
-    shortfall = max(Decimal(0), q2(need - balance))
+    # the engine moves the ledger by requirement(open + new) - what is blocked now; check funds against whichever is larger
+    ledger = q2(margin.requirement(held + legs, spots=spots)[0] - margin.blocked(held)) if held else total
+    shortfall = max(Decimal(0), q2(max(to_block, ledger) + total_charges - balance))
 
     sources = {g.source for g in groups}
     source = sources.pop() if len(sources) == 1 else "MIXED"

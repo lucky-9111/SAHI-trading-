@@ -245,11 +245,14 @@ def preview(body: OrderIn, acc: TradingAccount = Depends(owned_account), db: Ses
         value = q2(entry * qty)
         cash, mplan = margin.order_cash(db, acc.id, inst, body.side, body.product, qty, entry, None if reducing else held)
         entry_ch = estimate_charges(body.product, body.side, value, itype, inst.exchange)
+        ledger = cash                                           # what the engine moves on the ledger (may release old excess)
+        if mplan is not None and mplan.added is not None:
+            cash = mplan.added                                  # shown: margin this order adds, from today's SPAN, never < 0
         out.update(order_value=s(value), entry_charges=s(entry_ch), required_funds=s(cash + entry_ch),
                    margin_source="NSE_SPAN" if mplan else ("FULL_VALUE" if itype == "EQ" or (itype == "OPT" and body.side == "BUY") else "FALLBACK"))
         if mplan is not None:
             out["margin_required"] = s(mplan.required)          # the underlying's whole portfolio margin after this order
-        if cash + entry_ch > balance and not reducing:
+        if max(cash, ledger) + entry_ch > balance and not reducing:
             errors.append("Insufficient virtual funds for this order")
         if per_share:
             total_risk = q2(per_share * qty)
