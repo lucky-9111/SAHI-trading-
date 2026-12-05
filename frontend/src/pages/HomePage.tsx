@@ -89,6 +89,10 @@ function useIndices() {
   return { indices, open: overview.data?.market_open, error: overview.error, loaded: !!overview.data };
 }
 
+// an index card's page: NSE indices by their F&O name, SENSEX on BSE (chart only, no F&O here)
+const indexPage = (key: string) => INDEX_TRADE[key] ? `/trade?symbol=${INDEX_TRADE[key]}&exchange=NSE`
+  : key === "SENSEX" ? "/trade?symbol=SENSEX&exchange=BSE" : undefined;
+
 function IndicesRow({ indices, error, loaded, selected, onSelect, linkToTrade }: {
   indices: IndexRow[]; error: string; loaded: boolean; selected?: string; onSelect?: (k: string) => void; linkToTrade?: boolean;
 }) {
@@ -98,8 +102,7 @@ function IndicesRow({ indices, error, loaded, selected, onSelect, linkToTrade }:
       {!loaded && [0, 1, 2].map((i) => <div key={i} className="skeleton shrink-0 w-[137px] h-[85px] lg:w-[210px] lg:h-[104px] rounded-card" />)}
       {indices.map((i) => (
         <IndexCard key={i.key} i={i} active={selected === i.key}
-                   to={!linkToTrade ? undefined : INDEX_TRADE[i.key] ? `/trade?symbol=${INDEX_TRADE[i.key]}&exchange=NSE`
-                     : !onSelect && i.key === "SENSEX" ? "/trade?symbol=SENSEX&exchange=BSE" : undefined}
+                   to={linkToTrade ? indexPage(i.key) : undefined}
                    onClick={onSelect ? () => onSelect(i.key) : undefined} />
       ))}
     </div>
@@ -209,8 +212,8 @@ function FnoTab() {
           <h2 className="h2">Indices</h2>
           {cur && INDEX_TRADE[cur.key] && <Link to={`/trade?symbol=${INDEX_TRADE[cur.key]}&exchange=NSE`} className="rounded-full border border-line px-4 py-2 text-[14px] lg:text-[15px] press hover:bg-soft">Option chain</Link>}
         </div>
-        {/* a card opens that index's page (chart, futures, option chain, scalper) like on the Stocks tab; SENSEX has no
-            F&O here (no BSE derivatives), so its card only switches the chart below */}
+        {/* a card opens that index's page (chart, futures, option chain, scalper) like on the Stocks tab; SENSEX opens its
+            chart page too (no F&O there: no BSE derivatives) */}
         <IndicesRow indices={indices} error={error} loaded={loaded} selected={cur?.key} onSelect={setSel} linkToTrade />
       </section>
       <Divider />
@@ -218,7 +221,7 @@ function FnoTab() {
         <section className="pt-7 px-4 lg:px-0">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <Link to={INDEX_TRADE[cur.key] ? `/trade?symbol=${INDEX_TRADE[cur.key]}&exchange=NSE` : "#"} className="text-[16px] lg:text-[18px] underline underline-offset-4 decoration-1">{cur.key}</Link>
+              <Link to={indexPage(cur.key) ?? "#"} className="text-[16px] lg:text-[18px] underline underline-offset-4 decoration-1">{cur.key}</Link>
               <div className="mt-1 flex items-baseline gap-2">
                 <span className="text-[20px] lg:text-[28px] font-medium whitespace-nowrap"><Flash value={cur.ltp}>{price(cur.ltp)}</Flash></span>
                 <span className={`text-[15px] lg:text-[17px] ${pnlClass(cur.change)}`}>({Math.abs(Number(cur.pct)).toFixed(2)}%)</span>
