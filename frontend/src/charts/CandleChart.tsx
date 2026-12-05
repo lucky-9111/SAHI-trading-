@@ -10,6 +10,9 @@ import { AXIS_WIDTH, countdown, crosshairTime, firstIndexForDays, IST_SHIFT, nex
 
 export interface Candle { time: number; open: number; high: number; low: number; close: number; volume: number }
 
+/** The chart never opens on fewer candles than this, whatever the Range and interval. */
+export const MIN_VISIBLE_BARS = 60;
+
 /** Simple moving average of closes (display indicator computed from real candles). */
 export function sma(candles: Candle[], period: number): { time: UTCTimestamp; value: number }[] {
   const out: { time: UTCTimestamp; value: number }[] = [];
@@ -298,8 +301,10 @@ export default function CandleChart({
 
   const applyRange = (chart: IChartApi, days: number | null) => {
     const bars = barsRef.current;
-    if (!days || !bars.length) { chart.timeScale().fitContent(); return; }
-    const i = firstIndexForDays(bars, days);
+    if (!bars.length) { chart.timeScale().fitContent(); return; }
+    // the Range's bars, but never fewer than MIN_VISIBLE_BARS: a range shorter than the interval (1 month of monthly candles, 1 day
+    // of daily ones) left 1-2 giant candles filling the chart. With fewer bars than that in all, the candles keep a normal width.
+    const i = Math.min(days ? firstIndexForDays(bars, days) : 0, bars.length - MIN_VISIBLE_BARS);
     chart.timeScale().setVisibleLogicalRange({ from: i - 0.5, to: bars.length - 1 + 4 });
   };
 
