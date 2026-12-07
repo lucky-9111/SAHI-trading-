@@ -210,6 +210,15 @@ def _reject_new(db: Session, order: Order, reason: str) -> Order:
     return order
 
 
+def resolve_auto(side: str, entry: Decimal, ltp: Decimal) -> tuple[str, Decimal | None, Decimal | None]:
+    """An AUTO order means "enter when the price touches my entry price". Against the current price that is one of two plain orders:
+    the price still has to rise to the entry for a BUY (fall for a SELL) -> a stop-market order with the entry as trigger (a breakout
+    entry; it executes at the market once touched); otherwise the price has to come back to the entry -> a limit order at the entry
+    (never filled worse than it). Returns (order_type, limit_price, trigger_price)."""
+    breakout = entry > ltp if side == "BUY" else entry < ltp
+    return ("SL-M", None, entry) if breakout else ("LIMIT", entry, None)
+
+
 def place_order(db: Session, account: TradingAccount, inst: Instrument, *, side: str, order_type: str, product: str,
                 quantity: int, limit_price: Decimal | None, stop_loss: Decimal | None, target: Decimal | None,
                 strategy_id: int | None, idempotency_key: str | None, validity: str = "DAY",
@@ -218,6 +227,13 @@ def place_order(db: Session, account: TradingAccount, inst: Instrument, *, side:
     insufficient funds, no fresh price in reject mode) are stored as REJECTED orders so they show in the order book."""
     if order_type == "TRIGGER":            # legacy name: a stop-market order whose trigger came in limit_price
         order_type, trigger_price, limit_price = "SL-M", trigger_price or limit_price, None
+    auto_entry = None
+    if order_type == "AUTO":               # entry price in limit_price (or trigger_price); becomes LIMIT or SL-M below, from the price
+        auto_entry, limit_price, trigger_price = limit_price or trigger_price, None, None
+        if not auto_entry:
+            raise TradingError("Entry price is required")
+        if stop_loss is None:
+            raise TradingError("An auto order needs a stop-loss: set the price at which the position is closed if it goes against you")
     with lock:
         if idempotency_key:
             dup = db.scalar(select(Order).where(Order.account_id == account.id, Order.idempotency_key == idempotency_key))
@@ -225,8 +241,8 @@ def place_order(db: Session, account: TradingAccount, inst: Instrument, *, side:
                 return dup
         if quantity <= 0:
             raise TradingError("Quantity must be positive")
-        if order_type not in ORDER_TYPES:
-            raise TradingError("Order type must be MARKET, LIMIT, SL or SL-M")
+        if order_type not in ORDER_TYPES and auto_entry is None:
+            raise TradingError("Order type must be MARKET, LIMIT, SL, SL-M or AUTO")
         if order_type == "MARKET":
             limit_price = trigger_price = None
         elif order_type == "LIMIT":
@@ -271,6 +287,10 @@ def place_order(db: Session, account: TradingAccount, inst: Instrument, *, side:
             except pricing.PriceUnavailable as e:
                 live_err = str(e)
         ltp_ref = live.ltp if live else _display_price(inst)
+        if auto_entry is not None:
+            if ltp_ref is None:
+                raise TradingError("No current price to compare your entry price with. Try again in a moment")
+            order_type, limit_price, trigger_price = resolve_auto(side, auto_entry, ltp_ref)
         if order_type in ("SL", "SL-M") and ltp_ref is not None:   # a trigger that is already hit would be a market order
             if side == "BUY" and trigger_price <= ltp_ref:
                 raise TradingError(f"Trigger price must be above the current price for a BUY order (current {ltp_ref})")
@@ -598,6 +618,9 @@ def exit_position(db: Session, pos: Position, quantity: int | None, price: Decim
         db.add(trade)
         db.add(TradeLog(account_id=pos.account_id, order_id=order_id, position_id=pos.id, instrument_id=pos.instrument_id, event="EXIT",
                         side=exit_leg, quantity=qty, price=price, charges=total_charges, reason=reason, ts=now))
+        if order_id is None:            # an exit the engine made by itself: tell the user (an exit order notifies on its own fill)
+            notify.position_exit(db, account, inst, reason=reason, exit_side=exit_leg, quantity=qty, price=price,
+                                 net_pnl=gross - total_charges, credit=credit)
         pos.quantity -= qty
         pos.invested_amount -= released_cash
         pos.entry_value -= released

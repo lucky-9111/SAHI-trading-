@@ -65,6 +65,33 @@ def order_event(db: Session, order: Order, kind: str, detail: str = "", title: s
     return n
 
 
+# reason -> (kind, title, level) for exits the engine makes by itself (no order of the user's is involved)
+AUTO_EXITS = {
+    "STOP_LOSS": ("POSITION_STOP_LOSS", "Stop-loss hit – position closed", "warning"),
+    "TARGET": ("POSITION_TARGET", "Target reached – position closed", "success"),
+    "EOD": ("POSITION_EOD", "Intraday position squared off", "info"),
+    "EXPIRY": ("POSITION_EXPIRY", "Position settled at expiry", "info"),
+}
+
+
+def position_exit(db: Session, account: TradingAccount, inst: Instrument, *, reason: str, exit_side: str, quantity: int,
+                  price: Decimal, net_pnl: Decimal, credit: Decimal) -> Notification | None:
+    """Record an automatic exit (stop-loss, target, square-off, expiry) inside the caller's transaction, so the user learns that shares
+    were sold / bought back, at what price, the P&L and what came back to the account. Pushed once the transaction commits."""
+    if reason not in AUTO_EXITS:
+        return None
+    from app.trading import market_status
+
+    kind, title, level = AUTO_EXITS[reason]
+    pnl = f"{'+' if net_pnl > 0 else ''}{money(net_pnl)}"
+    body = f"{exit_side} {quantity} {inst.symbol} @ {money(price)} · P&L {pnl} · {money(credit)} credited"
+    n = Notification(user_id=account.user_id, account_id=account.id, order_id=None, kind=kind, level=level, title=title, body=body,
+                     created_at=market_status.now())
+    db.add(n)
+    db.info.setdefault("outbox", []).append(n)
+    return n
+
+
 def as_dict(n: Notification) -> dict:
     return {"id": n.id, "kind": n.kind, "level": n.level, "title": n.title, "body": n.body, "order_id": n.order_id,
             "account_id": n.account_id, "is_read": n.is_read, "created_at": n.created_at.isoformat() if n.created_at else None}

@@ -19,7 +19,7 @@ from app.live import runtime
 from app.models import TradingAccount
 from app.models.market import Instrument
 from app.services import accounts as acct
-from app.trading import engine, margin, pricing, span
+from app.trading import engine, margin, market_status, pricing, span
 from app.trading.charges import q2
 
 log = logging.getLogger(__name__)
@@ -136,7 +136,7 @@ def evaluate(db: Session, acc: TradingAccount, body: BasketIn) -> dict:
             for n, (i, lg) in enumerate(zip(insts, body.legs))]
     codes = sorted({i.underlying or i.symbol for i in insts})
     spots = {c: _spot(db, c) for c in codes}
-    status = span.store.status()
+    status = span.store.status(market_status.now().astimezone(pricing.IST).date())   # the engine's clock (pinned in tests)
     balance = acct.get_balance(db, acc.id)
     base = {"computed_at": datetime.now(timezone.utc).isoformat(), "span_file": status, "available_balance": s(balance)}
     if missing:

@@ -27,7 +27,9 @@ class OrderIn(BaseModel):
     symbol: str = Field(min_length=1, max_length=50)
     exchange: str = "NSE"
     side: Literal["BUY", "SELL"]
-    order_type: Literal["MARKET", "LIMIT", "SL", "SL-M", "TRIGGER"] = "MARKET"   # TRIGGER = legacy name of SL-M
+    # TRIGGER = legacy name of SL-M. AUTO = "enter when the price touches my entry" (entry in limit_price, stop_loss required): the
+    # engine turns it into a LIMIT or an SL-M order from the current price (engine.resolve_auto).
+    order_type: Literal["MARKET", "LIMIT", "SL", "SL-M", "TRIGGER", "AUTO"] = "MARKET"
     validity: Literal["DAY", "GTT"] = "DAY"
     product: Literal["INTRADAY", "DELIVERY", "SWING", "NRML"] = "INTRADAY"
     quantity: int | None = Field(default=None, gt=0, le=10_000_000)
@@ -176,7 +178,17 @@ def preview(body: OrderIn, acc: TradingAccount = Depends(owned_account), db: Ses
     otype, trig = body.order_type, body.trigger_price
     if otype == "TRIGGER":
         otype, trig = "SL-M", trig or body.limit_price
-    if otype in ("LIMIT", "SL", "SL-M"):
+    auto = None                                                 # for AUTO: how the entry will wait (see engine.resolve_auto)
+    if otype == "AUTO":
+        entry = body.limit_price or trig
+        if entry is None:
+            errors.append("Enter your entry price")
+        if body.stop_loss is None:
+            errors.append("Set a stop-loss: an auto order always has one")
+        if entry is not None and quote:
+            auto = {"order_type": engine.resolve_auto(body.side, entry, quote.price)[0],
+                    "waits_for": "NOW" if entry == quote.price else "RISE" if entry > quote.price else "FALL"}
+    elif otype in ("LIMIT", "SL", "SL-M"):
         entry = body.limit_price if otype in ("LIMIT", "SL") else trig
         if otype in ("LIMIT", "SL") and body.limit_price is None:
             errors.append("Enter a limit price")
@@ -237,7 +249,7 @@ def preview(body: OrderIn, acc: TradingAccount = Depends(owned_account), db: Ses
         warnings.append("Exchange SPAN margin data is unavailable for this contract: margin is a conservative estimate without hedge benefit.")
     out = {"ltp": s(quote.price) if quote else None, "market_open": mstat.is_open, "market": mstat.as_dict(),
            "after_hours_mode": mode, "market_closed_block": closed_block,
-           "entry_price": s(entry), "suggested_quantity": suggested, "quantity": qty, "lot_size": lot,
+           "entry_price": s(entry), "auto": auto, "suggested_quantity": suggested, "quantity": qty, "lot_size": lot,
            "instrument_type": itype,
            "risk_per_trade_pct": s(risk_pct), "max_risk_amount": s(risk_budget), "balance": s(balance),
            "errors": errors, "warnings": warnings}

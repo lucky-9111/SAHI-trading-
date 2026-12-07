@@ -1,4 +1,4 @@
-import { ChevronsUpDown, Info, Minus, Plus, SlidersHorizontal } from "lucide-react";
+import { CalendarClock, ChevronsUpDown, Hourglass, Info, Minus, Plus, ShieldAlert, SlidersHorizontal, Target, Wallet, Zap } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../services/api";
@@ -16,13 +16,14 @@ interface Preview {
   order_value?: string; required_funds?: string; entry_charges?: string; risk_per_share?: string; total_risk?: string;
   reward_per_share?: string; potential_reward?: string; risk_reward?: string; estimated_net_reward?: string;
   market?: MarketSession; after_hours_mode?: "QUEUE" | "REJECT"; market_closed_block?: string | null;
+  auto?: { order_type: "LIMIT" | "SL-M"; waits_for: "RISE" | "FALL" | "NOW" } | null;
 }
 interface OrderResult {
   id: number; status: string; exec_price: string | null; reject_reason: string | null; side: string; quantity: number;
   filled_quantity: number; order_type: string; limit_price: string | null; trigger_price: string | null;
 }
 interface Strategy { id: number; name: string }
-type OrderType = "MARKET" | "LIMIT" | "SL" | "SL-M";
+type OrderType = "AUTO" | "MARKET" | "LIMIT" | "SL" | "SL-M";
 type Side = "BUY" | "SELL";
 
 const PRODUCTS: Record<string, [string, string][]> = {
@@ -35,8 +36,17 @@ function Line({ label, value, cls = "" }: { label: string; value: ReactNode; cls
   return <div className="flex justify-between text-[13px] lg:text-[14px] py-1"><span className="text-muted">{label}</span><span className={cls}>{value}</span></div>;
 }
 
-function LevelCard({ badge, badgeCls, title, hint, on, onToggle, children }: {
-  badge: string; badgeCls: string; title: string; hint: string; on: boolean; onToggle: (v: boolean) => void; children: ReactNode;
+function PlanRow({ icon: I, tone = "", children }: { icon: typeof Info; tone?: string; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-3 py-1.5">
+      <I size={18} strokeWidth={1.8} className={`mt-[2px] shrink-0 ${tone}`} />
+      <div className="text-[13.5px] lg:text-[14px] leading-5">{children}</div>
+    </div>
+  );
+}
+
+function LevelCard({ badge, badgeCls, title, hint, on, onToggle, children, locked = false }: {
+  badge: string; badgeCls: string; title: string; hint: string; on: boolean; onToggle: (v: boolean) => void; children: ReactNode; locked?: boolean;
 }) {
   return (
     <div className="rounded-[20px] lg:rounded-2xl border border-line px-4 py-3.5 lg:px-3 lg:py-2 transition-all">
@@ -45,7 +55,7 @@ function LevelCard({ badge, badgeCls, title, hint, on, onToggle, children }: {
         <span className="text-[16px] lg:text-[15px]">{title}</span>
         <span title={hint} className="text-ink"><Info size={19} strokeWidth={1.7} /></span>
         <div className="flex-1" />
-        <Switch on={on} onChange={onToggle} label={title} />
+        {locked ? <span className="text-[12.5px] lg:text-[13px] text-muted">Required</span> : <Switch on={on} onChange={onToggle} label={title} />}
       </div>
       {on && <div className="mt-4 lg:mt-2.5 animate-fade">{children}</div>}
     </div>
@@ -79,6 +89,7 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
   const key = useRef(uuid());
   const lots = lotSize > 1;
   const buy = side === "BUY";
+  const isAuto = orderType === "AUTO";      // "enter when the price touches my entry"; the server picks LIMIT or SL-M from the price
   const needsLimit = orderType === "LIMIT" || orderType === "SL";
   const needsTrigger = orderType === "SL" || orderType === "SL-M";
   const { tick, fresh } = useLiveTick(token ? exchange : undefined, token);
@@ -108,7 +119,7 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
   const body = () => ({
     symbol, exchange, side, order_type: orderType, product, validity,
     quantity: Number(qty) > 0 ? Number(qty) * lotSize : undefined,
-    limit_price: needsLimit && price ? price : undefined,
+    limit_price: (needsLimit || isAuto) && price ? price : undefined,
     trigger_price: needsTrigger && trigger ? trigger : undefined,
     stop_loss: slOn && sl ? sl : undefined, target: tpOn && target ? target : undefined,
     strategy_id: strategyId ? Number(strategyId) : undefined,
@@ -141,6 +152,13 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
         OPEN: `Limit order #${r.id} is open at ${inr(r.limit_price)}.`,
         TRIGGER_PENDING: `Stop-loss order #${r.id} waits for its trigger at ${inr(r.trigger_price)}.`,
       };
+      if (isAuto) {
+        const at = inr(r.limit_price ?? r.trigger_price);
+        const move = r.order_type === "SL-M" ? (buy ? "rises" : "falls") : (buy ? "falls" : "rises");
+        const what = `${buy ? "buy" : "sell"} ${r.quantity} ${displayName(symbol)} when the price ${move} to ${at}. Stop loss ${inr(sl)} is attached`;
+        texts.OPEN = texts.TRIGGER_PENDING = `Auto order #${r.id} is set: it will ${what}.`;
+        texts.PENDING = `Auto order #${r.id} is saved: from the market open it will ${what}.`;
+      }
       if (r.status === "REJECTED" && r.reject_reason?.startsWith("Market closed")) setClosedMsg(r.reject_reason);  // the backend has the last word
       else if (r.status === "REJECTED") setResult({ ok: false, text: `Order rejected: ${r.reject_reason}` });
       else setResult({ ok: true, text: texts[r.status] ?? `Order #${r.id}: ${r.status}` });
@@ -153,9 +171,20 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
     }
   };
 
+  const pickType = (t: OrderType) => {
+    setOrderType(t);
+    if (t !== "LIMIT" && t !== "AUTO") setPrice("");
+    setTrigger("");
+    if (t === "AUTO") { setSlOn(true); if (!intraday) setValidity("GTT"); }   // an auto order always carries a stop loss
+  };
   const step = (d: number) => setQty(String(Math.max(1, (Number(qty) || 0) + d)));
   const blocked = !!pv && pv.errors.length > 0;
-  const canPlace = !!accountId && !busy && Number(qty) > 0 && !blocked && (!needsLimit || Number(price) > 0) && (!needsTrigger || Number(trigger) > 0);
+  const autoReady = !isAuto || (Number(price) > 0 && slOn && Number(sl) > 0);
+  const canPlace = !!accountId && !busy && Number(qty) > 0 && !blocked && autoReady && (!needsLimit || Number(price) > 0) && (!needsTrigger || Number(trigger) > 0);
+  // the live price decides how an auto entry waits (same rule as the server: above the price -> rise to it, below -> fall to it)
+  const waits = isAuto && Number(price) > 0 && ltp ? (Number(price) > Number(ltp) ? "RISE" : Number(price) < Number(ltp) ? "FALL" : "NOW") : pv?.auto?.waits_for ?? null;
+  const units = lots ? `${qty} lot${Number(qty) === 1 ? "" : "s"}` : `${qty} ${itype === "EQ" ? (Number(qty) === 1 ? "share" : "shares") : "qty"}`;
+  const name = displayName(symbol);
   const cash = pv?.required_funds && pv.entry_charges ? Number(pv.required_funds) - Number(pv.entry_charges) : null;
   const label = "text-[16px] lg:text-[14.5px] text-[#555] dark:text-[#a3a3a3]";
   const seg = sheet ? "md" : "sm";
@@ -205,11 +234,36 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
           </button>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className={label}>Order type</div>
-          <Segmented size={seg} tone="light" label="Order type" items={[["MARKET", "Market"], ["LIMIT", "Limit"], ["SL", "SL"], ["SL-M", "SL-M"]]} value={orderType}
-                     onChange={(t) => { setOrderType(t); if (t !== "LIMIT") setPrice(""); setTrigger(""); }} />
+        <div className="flex items-center justify-between gap-3">
+          <div className={label}>Trade</div>
+          <Segmented size={seg} tone="light" label="Trade mode" value={isAuto ? "AUTO" : "REGULAR"}
+                     items={[["REGULAR", "Regular"], ["AUTO", <><Zap size={14} strokeWidth={2} />Auto trade</>]]}
+                     onChange={(m) => pickType(m === "AUTO" ? "AUTO" : "MARKET")} />
         </div>
+
+        {!isAuto && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className={label}>Order type</div>
+            <Segmented size={seg} tone="light" label="Order type" items={[["MARKET", "Market"], ["LIMIT", "Limit"], ["SL", "SL"], ["SL-M", "SL-M"]]} value={orderType}
+                       onChange={pickType} />
+          </div>
+        )}
+
+        {isAuto && (
+          <div className="animate-fade space-y-2 lg:space-y-1.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className={label}>Entry price</div>
+              <input aria-label="Entry price" className="input !w-[190px] lg:!w-[150px] !rounded-2xl lg:!py-2 text-right text-[17px] lg:text-[16px]" type="number" step="0.05" inputMode="decimal"
+                     placeholder={ltp ? Number(ltp).toFixed(2) : "₹"} value={price} onChange={(e) => setPrice(e.target.value)} />
+            </div>
+            <div className="text-[12.5px] lg:text-[13px] text-muted">
+              {waits === "RISE" ? `${buy ? "Buys" : "Sells"} when the price rises to ${inr(price)}${ltp ? ` (now ${inr(ltp)})` : ""}, at the market price once it is touched.`
+                : waits === "FALL" ? `${buy ? "Buys" : "Sells"} when the price falls to ${inr(price)}${ltp ? ` (now ${inr(ltp)})` : ""}, never ${buy ? "above" : "below"} ${inr(price)}.`
+                : waits === "NOW" ? `The price is at your entry now: it ${buy ? "buys" : "sells"} straight away.`
+                : `${buy ? "Buys" : "Sells"} automatically when the price touches your entry price, whether it has to rise or fall to it.`}
+            </div>
+          </div>
+        )}
 
         {needsTrigger && (
           <div className="flex items-center justify-between gap-3 animate-fade">
@@ -237,8 +291,13 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
             <Segmented size={seg} tone="light" label="Validity" items={[["DAY", "Day"], ["GTT", "GTT"]]} value={validity} onChange={setValidity} />
           </div>
         )}
+        {isAuto && !intraday && (
+          <div className="-mt-3 lg:-mt-1.5 text-[12.5px] lg:text-[13px] text-muted">
+            {validity === "GTT" ? "GTT: keeps watching every trading day until your entry price comes or you cancel." : "Day: if the entry price does not come today, the order expires at the close."}
+          </div>
+        )}
 
-        <LevelCard badge="SL" badgeCls="bg-sellbg text-sell" title="Stop Loss" on={slOn}
+        <LevelCard badge="SL" badgeCls="bg-sellbg text-sell" title="Stop Loss" on={slOn || isAuto} locked={isAuto}
                    hint="Closes the position automatically if the price moves against you to this level."
                    onToggle={(v) => { setSlOn(v); if (!v) setSl(""); }}>
           <input aria-label="Stop loss price" className="input lg:!py-2 text-right text-[16px] lg:text-[15px]" type="number" step="0.05" inputMode="decimal" placeholder="Stop loss price ₹" value={sl} onChange={(e) => setSl(e.target.value)} />
@@ -255,6 +314,41 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
           </select>
         </label>
 
+        {isAuto && (
+          <div className="rounded-[20px] border border-line p-4 lg:p-3 animate-fade" aria-label="Auto trade plan">
+            <div className="text-[15px] lg:text-[14.5px] font-medium mb-1">Your plan</div>
+            {Number(price) > 0 && Number(qty) > 0 && slOn && Number(sl) > 0 ? (
+              <>
+                <PlanRow icon={Hourglass} tone="text-muted">
+                  Waits until {name} {waits === "NOW" ? "is" : waits === "FALL" ? "falls to" : waits === "RISE" ? "rises to" : "touches"} <b className="font-medium">{inr(price)}</b>
+                  {ltp ? <span className="text-muted"> · now {inr(ltp)}</span> : null}
+                </PlanRow>
+                <PlanRow icon={Wallet} tone={buy ? "text-buy" : "text-sell"}>
+                  Then {buy ? "buys" : "sells"} {units}{pv?.required_funds ? <> · about <b className="font-medium">{inr(pv.required_funds)}</b> {itype === "EQ" && product !== "INTRADAY" ? "debited" : "blocked"} from your account, charges included</> : null}
+                </PlanRow>
+                <PlanRow icon={ShieldAlert} tone="text-sell">
+                  If it {buy ? "falls" : "rises"} to <b className="font-medium">{inr(sl)}</b>, {buy ? "sells" : "buys back"} everything by itself
+                  {pv?.total_risk ? <> · max loss about <b className="font-medium text-down">{inr(pv.total_risk)}</b> + charges</> : null}
+                </PlanRow>
+                {tpOn && Number(target) > 0 && (
+                  <PlanRow icon={Target} tone="text-buy">
+                    If it {buy ? "rises" : "falls"} to <b className="font-medium">{inr(target)}</b>, {buy ? "sells" : "buys back"} everything by itself
+                    {pv?.potential_reward ? <> · profit about <b className="font-medium text-up">{inr(pv.potential_reward)}</b>{pv.risk_reward ? ` (1 : ${pv.risk_reward})` : ""}</> : null}
+                  </PlanRow>
+                )}
+                <PlanRow icon={CalendarClock} tone="text-muted">
+                  {intraday ? "Intraday: if it is still open near the close, it is squared off automatically."
+                    : validity === "GTT" ? "Keeps watching every trading day until it executes or you cancel it in the Order book."
+                    : "Today only: if the entry price does not come before the close, the order expires."}
+                  {" "}The money comes back to your account when the position closes. You don't need to keep the app open.
+                </PlanRow>
+              </>
+            ) : (
+              <div className="text-[13px] lg:text-[13.5px] text-muted">Enter your entry price, quantity and stop loss. Add a target if you want profits booked by themselves too.</div>
+            )}
+          </div>
+        )}
+
         {details && (
           <div className="rounded-[20px] bg-soft p-4 animate-fade">
             {pv?.order_value && <Line label="Order value" value={inr(pv.order_value)} />}
@@ -270,7 +364,7 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
         )}
 
         {pv?.warnings.filter((w) => !w.includes("will be queued")).map((w) => <div key={w} className="text-[13px] lg:text-[14px] text-[#b26a00] dark:text-[#e0a24a]">{w}</div>)}
-        {pv?.errors.map((w) => <div key={w} role="alert" className="text-[13px] lg:text-[14px] text-down">{w}</div>)}
+        {(autoReady ? pv?.errors : [])?.map((w) => <div key={w} role="alert" className="text-[13px] lg:text-[14px] text-down">{w}</div>)}
         {pvError && <div role="alert" className="text-[13px] lg:text-[14px] text-down">{pvError}</div>}
         {result && <div role="status" className={`rounded-2xl px-4 py-3 text-[14px] lg:text-[15px] animate-fade ${result.ok ? "bg-buybg/70 text-buy" : "bg-sellbg/70 text-sell"}`}>{result.text}</div>}
       </div>
@@ -294,7 +388,7 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
         </div>
         <button className={`btn min-w-[150px] lg:min-w-[120px] py-4 lg:py-3 text-[16.5px] lg:text-[17px] text-white ${buy ? "bg-buy hover:bg-[#0f5c39]" : "bg-sell hover:bg-[#a82e27]"}`}
                 disabled={!canPlace} onClick={place}>
-          {busy ? "Placing…" : buy ? "Buy" : "Sell"}
+          {busy ? "Placing…" : isAuto ? (buy ? "Set auto buy" : "Set auto sell") : buy ? "Buy" : "Sell"}
         </button>
       </div>
     </div>

@@ -480,3 +480,91 @@ def test_frontend_cannot_fill_an_order(client, auth, acct, px):  # noqa: F811
         r = getattr(client, method)(f"/api/accounts/{acct}/orders/{lim['id']}", json={"status": "FILLED", "exec_price": "1"}, headers=auth)
         assert r.status_code == 405
     assert get_order(client, auth, acct, lim["id"])["status"] == "OPEN"
+
+
+# ============================================================================== auto orders: enter at my price, stop-loss / target exit by themselves
+def auto(client, auth, acct, entry, sl, **kw):  # noqa: F811
+    return order(client, auth, acct, order_type="AUTO", limit_price=entry, stop_loss=sl, product="DELIVERY", validity="GTT", **kw)
+
+
+def note(kind):
+    with SessionLocal() as db:
+        return db.scalars(select(Notification).where(Notification.kind == kind).order_by(Notification.id.desc())).first()
+
+
+def test_auto_entry_below_the_price_waits_as_a_limit_then_the_stop_loss_sells(client, auth, acct, px):  # noqa: F811
+    r = auto(client, auth, acct, "990", "970", target="1050", quantity=10).json()
+    assert r["order_type"] == "LIMIT" and r["limit_price"] == "990.00" and r["status"] == "OPEN"     # price has to fall to 990
+    assert r["stop_loss"] == "970.00" and r["target"] == "1050.00" and r["validity"] == "GTT" and r["expires_at"] is None
+    assert balance(client, auth, acct) == D("1000000")                                              # nothing debited while waiting
+    t = ist(2026, 11, 27, 10, 0)
+    assert tick(995, t) == []
+    assert tick(989, t) == [f"order {r['id']} FILLED"]                                              # bought at the observed 989
+    p = positions(client, auth, acct)[0]
+    assert p["quantity"] == 10 and p["avg_price"] == "989.00" and p["stop_loss"] == "970.00" and p["target"] == "1050.00"
+    after_buy = balance(client, auth, acct)
+    assert after_buy < D("1000000") - D("9890")                                                    # debited: value + charges
+    assert tick(975, t) == []
+    assert tick(968, t) == [f"position {p['id']} closed by STOP_LOSS @ 968"]                        # sold by itself
+    assert positions(client, auth, acct) == []
+    tr = client.get(f"/api/accounts/{acct}/trades", headers=auth).json()[0]
+    assert tr["exit_reason"] == "STOP_LOSS" and tr["exit_price"] == "968.00" and D(tr["net_pnl"]) < 0
+    assert balance(client, auth, acct) == D("1000000") + D(tr["net_pnl"])                          # credited back, ledger exact
+    n = note("POSITION_STOP_LOSS")
+    assert n.title == "Stop-loss hit – position closed" and n.level == "warning" and n.order_id is None
+    assert n.body.startswith("SELL 10 RELIANCE @ ₹968.00 · P&L -₹") and n.body.endswith("credited")
+    assert tick(960, t) == []                                                                       # never twice
+
+
+def test_auto_entry_above_the_price_is_a_breakout_and_the_target_sells(client, auth, acct, px):  # noqa: F811
+    r = auto(client, auth, acct, "1010", "995", target="1040", quantity=5).json()
+    assert r["order_type"] == "SL-M" and r["trigger_price"] == "1010.00" and r["status"] == "TRIGGER_PENDING"
+    t = ist(2026, 11, 27, 10, 0)
+    assert tick(1005, t) == []
+    assert tick(1012, t) == [f"order {r['id']} FILLED"]                                             # touched 1010: bought at the market
+    pid = positions(client, auth, acct)[0]["id"]
+    assert tick(1041, t) == [f"position {pid} closed by TARGET @ 1041"]
+    tr = client.get(f"/api/accounts/{acct}/trades", headers=auth).json()[0]
+    assert tr["exit_reason"] == "TARGET" and D(tr["net_pnl"]) > 0
+    assert balance(client, auth, acct) == D("1000000") + D(tr["net_pnl"])
+    n = note("POSITION_TARGET")
+    assert n.level == "success" and "SELL 5 RELIANCE @ ₹1,041.00 · P&L +₹" in n.body
+    assert client.get("/api/notifications", headers=auth).json()["items"][-1]["kind"] == "POSITION_TARGET"
+
+
+def test_auto_short_entry_and_stop_loss_buys_back(client, auth, acct, px):  # noqa: F811
+    r = order(client, auth, acct, side="SELL", order_type="AUTO", limit_price="1005", stop_loss="1020", quantity=4).json()
+    assert r["order_type"] == "LIMIT" and r["status"] == "OPEN"                                    # SELL: waits for a rise to 1005
+    t = ist(2026, 11, 27, 10, 0)
+    assert tick(1006, t) == [f"order {r['id']} FILLED"]
+    pid = positions(client, auth, acct)[0]["id"]
+    assert tick(1021, t) == [f"position {pid} closed by STOP_LOSS @ 1021"]
+    assert note("POSITION_STOP_LOSS").body.startswith("BUY 4 RELIANCE @ ₹1,021.00")
+
+
+def test_auto_order_validation_and_preview(client, auth, acct, px):  # noqa: F811
+    assert order(client, auth, acct, order_type="AUTO", limit_price="990").json()["detail"].startswith("An auto order needs a stop-loss")
+    assert order(client, auth, acct, order_type="AUTO", stop_loss="950").json()["detail"] == "Entry price is required"
+    bad = order(client, auth, acct, order_type="AUTO", limit_price="990", stop_loss="995")
+    assert bad.status_code == 400 and "Stop-loss must be below the entry price" in bad.json()["detail"]
+    url = f"/api/accounts/{acct}/orders/preview"
+    base = {"symbol": "RELIANCE", "side": "BUY", "order_type": "AUTO", "quantity": 10, "product": "DELIVERY", "validity": "GTT"}
+    pv = client.post(url, json=base, headers=auth).json()
+    assert "Enter your entry price" in pv["errors"] and any("stop-loss" in e for e in pv["errors"]) and pv["auto"] is None
+    pv = client.post(url, json={**base, "limit_price": "1020", "stop_loss": "1000"}, headers=auth).json()
+    assert pv["errors"] == [] and pv["auto"] == {"order_type": "SL-M", "waits_for": "RISE"}
+    assert pv["entry_price"] == "1020.00" and pv["total_risk"] == "200.00" and pv["order_value"] == "10200.00"
+    pv = client.post(url, json={**base, "limit_price": "980", "stop_loss": "960"}, headers=auth).json()
+    assert pv["auto"] == {"order_type": "LIMIT", "waits_for": "FALL"}
+    pv = client.post(url, json={**base, "side": "SELL", "limit_price": "980", "stop_loss": "990"}, headers=auth).json()
+    assert pv["auto"] == {"order_type": "SL-M", "waits_for": "FALL"}
+    assert kinds(-1) == []
+
+
+def test_auto_gtt_order_placed_on_a_weekend_waits_for_monday(client, auth, acct, px, market_clock):  # noqa: F811
+    market_clock(SAT)
+    r = auto(client, auth, acct, "990", "970", quantity=10).json()
+    assert r["status"] == "PENDING" and r["order_type"] == "LIMIT"                                  # GTT is accepted while closed
+    assert tick(1000, MON_OPEN) == [f"order {r['id']} OPEN"]
+    assert tick(985, ist(2026, 11, 30, 9, 30)) == [f"order {r['id']} FILLED"]
+    assert positions(client, auth, acct)[0]["stop_loss"] == "970.00"

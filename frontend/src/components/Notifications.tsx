@@ -53,6 +53,12 @@ async function markAllRead() {
 const ICON = { success: CheckCircle2, error: CircleAlert, warning: TriangleAlert, info: Info };
 const TONE = { success: "text-up", error: "text-down", warning: "text-[#b26a00] dark:text-[#e0a24a]", info: "text-ink" };
 
+/** An order event opens that order; an automatic exit (stop loss / target / square-off, kind POSITION_*) opens the trade book. */
+function openNote(nav: (to: string) => void, n: { order_id: number | null; kind: string }) {
+  if (n.order_id) nav(`/order-book?order=${n.order_id}`);
+  else if (n.kind.startsWith("POSITION_")) nav("/trade-book");
+}
+
 /** Mount once (AppLayout): receives pushes, polls for anything missed, renders the toasts. */
 export function NotificationCenter() {
   const { toasts } = useNotifications();
@@ -70,7 +76,7 @@ export function NotificationCenter() {
         return (
           <div key={t.id} role="status" className="pointer-events-auto animate-fade rounded-2xl bg-pop border border-line shadow-float px-4 py-3 flex items-start gap-3">
             <I size={20} className={`mt-0.5 shrink-0 ${TONE[t.level] ?? ""}`} />
-            <button className="flex-1 min-w-0 text-left" onClick={() => { dismiss(t.id); if (t.order_id) nav(`/order-book?order=${t.order_id}`); }}>
+            <button className="flex-1 min-w-0 text-left" onClick={() => { dismiss(t.id); openNote(nav, t); }}>
               <div className="text-[14.5px] lg:text-[15px] font-medium">{t.title}</div>
               <div className="text-[13px] lg:text-[13.5px] text-muted mt-0.5 break-words">{t.body}</div>
             </button>
@@ -101,7 +107,7 @@ export function NotificationBell({ className = "icon-btn" }: { className?: strin
             {items.map((n) => {
               const I = ICON[n.level] ?? Info;
               return (
-                <button key={n.id} className="row-hl w-full flex items-start gap-3 py-3 text-left active:bg-soft" onClick={() => { setOpen(false); if (n.order_id) nav(`/order-book?order=${n.order_id}`); }}>
+                <button key={n.id} className="row-hl w-full flex items-start gap-3 py-3 text-left active:bg-soft" onClick={() => { setOpen(false); openNote(nav, n); }}>
                   <I size={18} className={`mt-0.5 shrink-0 ${TONE[n.level] ?? ""}`} />
                   <div className="flex-1 min-w-0">
                     <div className="flex justify-between gap-2"><span className="text-[14.5px] font-medium">{n.title}</span>

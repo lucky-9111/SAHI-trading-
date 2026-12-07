@@ -42,6 +42,30 @@ A SELL against an open long position (or a BUY against a short) is an exit order
 trade. Its quantity can never exceed the position. Stop-loss and target levels belong to new positions, not to exit orders. The
 Portfolio "Exit" button places a MARKET exit order, so exits follow the same market-hours rules as entries.
 
+### Auto trade (`AUTO`): enter at my price, exit at my stop-loss / target
+
+The order panel's **Auto trade** mode places an `AUTO` order: an entry price (sent in `limit_price`), a quantity, a required
+`stop_loss` and an optional `target`. It means "enter when the price touches my entry", whichever way the price has to move.
+`engine.resolve_auto` turns it into a plain order against the current price when it is placed:
+
+| Side | Entry vs current price | Stored as | Behaviour |
+|---|---|---|---|
+| BUY | above (price must rise) | `SL-M`, trigger = entry | breakout entry: buys at the market once touched |
+| BUY | at or below (price must fall) | `LIMIT` at entry | buys at the entry or better |
+| SELL | below (price must fall) | `SL-M`, trigger = entry | short on breakdown |
+| SELL | at or above (price must rise) | `LIMIT` at entry | shorts at the entry or better |
+
+From then on it is an ordinary order. The ledger is debited only when it fills. The stop-loss and target move onto the position, and
+the engine closes the position by itself when a fresh price crosses either one (`exit_reason` `STOP_LOSS` / `TARGET`). The ledger is
+credited with the released cash plus P&L, minus exit charges. The panel defaults auto orders to GTT validity for delivery and swing,
+so the order keeps watching every session until it fills or is cancelled. Intraday orders stay DAY and are squared off at the end of the
+day. Funds are checked when the order is placed and again when it fills. If the money was spent in between, the fill is rejected
+with a notification. The preview returns `auto: {order_type, waits_for: RISE | FALL | NOW}` so the panel can explain the plan.
+
+Every exit the engine makes by itself (stop-loss, target, intraday square-off, expiry) writes a notification (`POSITION_STOP_LOSS`,
+`POSITION_TARGET`, `POSITION_EOD`, `POSITION_EXPIRY`) with the exit price, the net P&L and the amount credited. It is pushed to open
+tabs, which also refreshes their positions and orders.
+
 ## Execution assumptions
 
 1. **Fresh prices only.** A price may be used for a fill only if it traded in the current session:

@@ -153,7 +153,7 @@ export default function PositionsPage() {
                 <button key={p.id} className="w-full text-left row row-hl active:bg-soft transition-colors" onClick={() => setPicked(p)}>
                   <div className="min-w-0">
                     <div className="row-name">{displayName(p.symbol)}</div>
-                    <div className="row-sub">{p.side === "SELL" ? "Short · " : ""}{p.quantity} qty{lots} · avg {price(p.avg_price)}{p.stop_loss ? ` · SL ${price(p.stop_loss)}` : ""}</div>
+                    <div className="row-sub">{p.side === "SELL" ? "Short · " : ""}{p.quantity} qty{lots} · avg {price(p.avg_price)}{p.stop_loss ? ` · SL ${price(p.stop_loss)}` : ""}{p.target ? ` · Target ${price(p.target)}` : ""}</div>
                   </div>
                   <div className="text-right shrink-0">
                     <div className={`row-price ${pnl != null ? pnlClass(pnl) : ""}`}><Flash value={pnl}>{pnl != null ? inr(pnl, true) : "—"}</Flash></div>
