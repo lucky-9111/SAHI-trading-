@@ -7,6 +7,10 @@ export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      // Desktop chrome (sidebar + top bar) starts only on real laptops/monitors. Tablets — including an iPad in
+      // landscape (up to 1366 px) — keep the clean single-column mobile layout with the bottom nav. sm/md keep
+      // their Tailwind defaults (640 / 768).
+      screens: { lg: "1400px", xl: "1600px", "2xl": "1800px" },
       // every colour is a CSS variable (styles/index.css) so the dark theme can swap the whole palette
       colors: {
         bg: "rgb(var(--c-bg) / <alpha-value>)",
