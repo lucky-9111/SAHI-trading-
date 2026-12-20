@@ -141,7 +141,34 @@ function TopBanners() {
   );
 }
 
+/** Auto-update: when a new version is deployed, reload on the next time the app comes to the foreground
+ *  (e.g. switching back to it on an iPad) so the user never has to hard-refresh. Checks the served
+ *  index.html for a different main-bundle hash; reloads only while becoming visible, never mid-action. */
+function useAutoReloadOnNewVersion() {
+  useEffect(() => {
+    const current = document.querySelector('script[src*="/assets/index-"]')?.getAttribute("src")?.match(/index-[\w-]+\.js/)?.[0];
+    if (!current) return;
+    let busy = false;
+    const newVersionLive = async (): Promise<boolean> => {
+      try {
+        const html = await fetch(`/index.html?_=${Date.now()}`, { cache: "no-store" }).then((r) => (r.ok ? r.text() : ""));
+        const m = html.match(/index-[\w-]+\.js/);
+        return !!m && m[0] !== current;
+      } catch { return false; }
+    };
+    const onVisible = async () => {
+      if (document.visibilityState !== "visible" || busy) return;
+      busy = true;
+      try { if (await newVersionLive()) location.reload(); } finally { busy = false; }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible); };
+  }, []);
+}
+
 export default function AppLayout() {
+  useAutoReloadOnNewVersion();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   // like the reference app: the stock page and the profile page cover the bottom bar
