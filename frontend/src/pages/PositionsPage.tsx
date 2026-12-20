@@ -1,4 +1,4 @@
-import { LineChart, Minus, Plus } from "lucide-react";
+import { LineChart, Link2, Minus, Pencil, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BriefcaseArt } from "../components/art";
@@ -27,68 +27,176 @@ function live(p: PositionRow, ltp?: number) {
   return { pnl, cur, pct };
 }
 
-function ActionSheet({ p, ltp, accountId, onClose, onDone }: { p: PositionRow; ltp?: number; accountId: number; onClose: () => void; onDone: (msg: string) => void }) {
+function RiskToggle({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} disabled={disabled}
+      onClick={() => onChange(!on)}
+      className={`relative h-7 w-[50px] shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? "bg-buy" : "bg-panel2"}`}>
+      <span className={`absolute top-0.5 grid h-6 w-6 place-items-center rounded-full bg-white text-[11px] text-buy transition-transform ${on ? "translate-x-[22px]" : "translate-x-0.5"}`}>{on ? "✓" : ""}</span>
+    </button>
+  );
+}
+
+function ActionSheet({ p, ltp, accountId, onClose, onExited, onReload }:
+  { p: PositionRow; ltp?: number; accountId: number; onClose: () => void; onExited: (msg: string) => void; onReload: () => void }) {
+  const nav = useNavigate();
   const [qty, setQty] = useState(String(p.quantity));
+  const [slOn, setSlOn] = useState(!!p.stop_loss);
   const [sl, setSl] = useState(p.stop_loss ?? "");
+  const [slEdit, setSlEdit] = useState(false);
+  const [tgOn, setTgOn] = useState(!!p.target);
   const [tg, setTg] = useState(p.target ?? "");
+  const [tgEdit, setTgEdit] = useState(false);
   const [err, setErr] = useState("");
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const base = `/api/accounts/${accountId}/positions/${p.id}`;
   const { pnl, cur, pct } = live(p, ltp);
   const step = p.instrument_type === "EQ" ? 1 : p.lot_size;
-  const run = async (fn: () => Promise<string>) => {
-    setBusy(true); setErr("");
-    try { onDone(await fn()); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  const avg = Number(p.avg_price);
+  const long = p.side === "BUY";
+  const estLoss = slOn && sl && !Number.isNaN(Number(sl)) ? Math.abs((long ? avg - Number(sl) : Number(sl) - avg)) * p.quantity : null;
+  const estGain = tgOn && tg && !Number.isNaN(Number(tg)) ? Math.abs((long ? Number(tg) - avg : avg - Number(tg))) * p.quantity : null;
+
+  // PATCH the position's stop-loss / target to the given state and refresh the list behind the sheet
+  const applyRisk = async (nextSlOn: boolean, nextSl: string, nextTgOn: boolean, nextTg: string) => {
+    const slVal = nextSlOn && nextSl ? nextSl : undefined;
+    const tgVal = nextTgOn && nextTg ? nextTg : undefined;
+    setBusy(true); setErr(""); setNote("");
+    try {
+      await api(base, { method: "PATCH", json: {
+        stop_loss: slVal, target: tgVal,
+        clear_stop_loss: !slVal && !!p.stop_loss, clear_target: !tgVal && !!p.target,
+      } });
+      setNote("Saved");
+      onReload();
+    } catch (e) { setErr((e as Error).message); throw e; } finally { setBusy(false); }
   };
-  const exit = () => run(async () => {
+  const toggleSl = async (v: boolean) => {
+    if (v && !sl) { setSlOn(true); setSlEdit(true); return; }   // turning on with no price: ask for one first
+    const prev = slOn; setSlOn(v);
+    try { await applyRisk(v, sl, tgOn, tg); } catch { setSlOn(prev); }
+  };
+  const toggleTg = async (v: boolean) => {
+    if (v && !tg) { setTgOn(true); setTgEdit(true); return; }
+    const prev = tgOn; setTgOn(v);
+    try { await applyRisk(slOn, sl, v, tg); } catch { setTgOn(prev); }
+  };
+  const saveSl = async () => { try { await applyRisk(true, sl, tgOn, tg); setSlOn(true); setSlEdit(false); } catch { /* err shown */ } };
+  const saveTg = async () => { try { await applyRisk(slOn, sl, true, tg); setTgOn(true); setTgEdit(false); } catch { /* err shown */ } };
+
+  const exit = async () => {
     const n = Number(qty);
-    // the backend places a MARKET exit order: it executes now at a fresh price, or waits for the next open / is rejected while closed
-    const r = await api<{ order: { id: number; status: string; reject_reason: string | null }; trade: { net_pnl: string; exit_price: string } | null }>(
-      `${base}/exit`, { method: "POST", json: { quantity: n < p.quantity ? n : undefined } });
-    if (r.trade) return `Exited ${n} ${p.symbol} at ${inr(r.trade.exit_price)} · net ${inr(r.trade.net_pnl, true)}`;
-    if (r.order.status === "REJECTED") throw new Error(`Exit rejected: ${r.order.reject_reason}`);
-    return `Exit order #${r.order.id} for ${n} ${p.symbol} is pending. It executes at a live price when the market opens.`;
-  });
-  const save = () => run(async () => {
-    await api(base, { method: "PATCH", json: { stop_loss: sl || undefined, target: tg || undefined, clear_stop_loss: !sl && !!p.stop_loss, clear_target: !tg && !!p.target } });
-    return `Updated stop loss / target of ${p.symbol}`;
-  });
+    setBusy(true); setErr("");
+    try {
+      // the backend places a MARKET exit order: it executes now at a fresh price, or waits for the next open / is rejected while closed
+      const r = await api<{ order: { id: number; status: string; reject_reason: string | null }; trade: { net_pnl: string; exit_price: string } | null }>(
+        `${base}/exit`, { method: "POST", json: { quantity: n < p.quantity ? n : undefined } });
+      if (r.trade) onExited(`Exited ${n} ${p.symbol} at ${inr(r.trade.exit_price)} · net ${inr(r.trade.net_pnl, true)}`);
+      else if (r.order.status === "REJECTED") throw new Error(`Exit rejected: ${r.order.reject_reason}`);
+      else onExited(`Exit order #${r.order.id} for ${n} ${p.symbol} is pending — it executes at a live price when the market opens.`);
+    } catch (e) { setErr((e as Error).message); setBusy(false); }
+  };
+
+  const isFno = p.instrument_type !== "EQ";
   return (
     <Sheet open onClose={onClose} label={`${p.symbol} position`}>
-      <div className="px-6 pt-2 pb-6 space-y-6">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="text-[19px] lg:text-[22px]">{displayName(p.symbol)}</div>
-            <div className="text-[15px] lg:text-[16px] mt-1"><b className="font-medium">{price(cur)}</b> <span className="text-muted">LTP · {p.exchange}</span></div>
+      <div className="px-5 pt-1 pb-6 space-y-5">
+        {/* header */}
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-[20px] lg:text-[22px] font-medium">{displayName(p.symbol)}</span>
+            <Link to={chartUrl(p)} aria-label="Open chart" className="text-muted hover:text-ink"><LineChart size={18} /></Link>
           </div>
-          <span className={`rounded-full px-3.5 py-1.5 text-[14px] lg:text-[15px] ${p.side === "BUY" ? "bg-buybg text-buy" : "bg-sellbg text-sell"}`}>{p.side === "BUY" ? "Long" : "Short"}</span>
+          <div className="mt-0.5 text-[14px] text-muted">{p.exchange} · {p.product === "INTRADAY" ? "Intraday" : "Normal"} · LTP <b className="font-medium text-ink">{price(cur)}</b></div>
         </div>
-        <div className="grid grid-cols-3 rounded-2xl bg-soft p-4 text-center">
-          <div><div className="text-[12px] lg:text-[13px] text-muted">Qty</div><div className="text-[16px] lg:text-[17px] font-medium">{p.quantity}</div></div>
-          <div><div className="text-[12px] lg:text-[13px] text-muted">Avg</div><div className="text-[16px] lg:text-[17px] font-medium">{price(p.avg_price)}</div></div>
-          <div><div className="text-[12px] lg:text-[13px] text-muted">P&amp;L</div><div className={`text-[16px] lg:text-[17px] font-medium ${pnl != null ? pnlClass(pnl) : ""}`}>{pnl != null ? inr(pnl, true) : "—"}</div>
-            {pct != null && <div className={`text-[11.5px] lg:text-[12px] ${pnlClass(pct)}`}>{pct.toFixed(2)}%</div>}</div>
+
+        {/* summary */}
+        <div className="card px-5 py-4">
+          <div className="grid grid-cols-2 gap-y-4">
+            <div><div className="text-[13px] text-muted">Net qty</div><div className="text-[18px] font-medium">{long ? "+" : "−"}{Math.abs(p.quantity)}</div></div>
+            <div><div className="text-[13px] text-muted">Avg price</div><div className="text-[18px] font-medium">{price(p.avg_price)}</div></div>
+            <div><div className="text-[13px] text-muted">Total P&amp;L</div><div className={`text-[18px] font-medium ${pnl != null ? pnlClass(pnl) : ""}`}>{pnl != null ? inr(pnl, true) : "—"}{pct != null && <span className="text-[12px]"> ({pct.toFixed(2)}%)</span>}</div></div>
+            <div><div className="text-[13px] text-muted">Unrealised</div><div className={`text-[18px] font-medium ${pnl != null ? pnlClass(pnl) : ""}`}>{pnl != null ? inr(pnl, true) : "—"}</div></div>
+          </div>
         </div>
+
+        {/* stop loss */}
+        <div>
+          <div className="mb-2 text-[15px] font-medium">Protect this position</div>
+          <div className="card px-4 py-3.5">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2.5"><span className="grid h-7 w-7 place-items-center rounded-lg bg-sellbg text-[11px] font-semibold text-sell">SL</span><span className="text-[16px] font-medium">Stop Loss</span></span>
+              <span className="flex items-center gap-2.5">
+                {slOn && <button aria-label="Edit stop loss" className="grid h-9 w-9 place-items-center rounded-full bg-panel2 hover:bg-panel" onClick={() => setSlEdit((v) => !v)}><Pencil size={16} /></button>}
+                <RiskToggle on={slOn} disabled={busy} onChange={toggleSl} />
+              </span>
+            </div>
+            {slOn && !slEdit && (
+              <div className="mt-3 grid grid-cols-4 border-t border-line pt-3 text-center">
+                <div><div className="text-[12px] text-muted">Trg</div><div className="text-[15px] font-medium">{sl ? price(sl) : "—"}</div></div>
+                <div><div className="text-[12px] text-muted">Price</div><div className="text-[15px] font-medium">Mkt</div></div>
+                <div><div className="text-[12px] text-muted">Qty</div><div className="text-[15px] font-medium">{p.quantity}</div></div>
+                <div><div className="text-[12px] text-muted">Est. loss</div><div className="text-[15px] font-medium text-sell">{estLoss != null ? inr(estLoss) : "—"}</div></div>
+              </div>
+            )}
+            {slOn && slEdit && (
+              <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
+                <input className="input text-right" type="number" step="0.05" value={sl} autoFocus onChange={(e) => setSl(e.target.value)} placeholder={`SL trigger (${long ? "below" : "above"} ${price(avg)})`} />
+                <button className="btn bg-buy px-4 text-white" disabled={busy || !sl} onClick={saveSl}>Set</button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* take profit */}
+        <div className="card px-4 py-3.5">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-2.5"><span className="grid h-7 w-7 place-items-center rounded-lg bg-buybg text-[11px] font-semibold text-buy">TP</span><span className="text-[16px] font-medium">Take Profit</span></span>
+            <span className="flex items-center gap-2.5">
+              {tgOn && <button aria-label="Edit target" className="grid h-9 w-9 place-items-center rounded-full bg-panel2 hover:bg-panel" onClick={() => setTgEdit((v) => !v)}><Pencil size={16} /></button>}
+              <RiskToggle on={tgOn} disabled={busy} onChange={toggleTg} />
+            </span>
+          </div>
+          {tgOn && !tgEdit && (
+            <div className="mt-3 grid grid-cols-4 border-t border-line pt-3 text-center">
+              <div><div className="text-[12px] text-muted">Trg</div><div className="text-[15px] font-medium">{tg ? price(tg) : "—"}</div></div>
+              <div><div className="text-[12px] text-muted">Price</div><div className="text-[15px] font-medium">Mkt</div></div>
+              <div><div className="text-[12px] text-muted">Qty</div><div className="text-[15px] font-medium">{p.quantity}</div></div>
+              <div><div className="text-[12px] text-muted">Est. gain</div><div className="text-[15px] font-medium text-buy">{estGain != null ? inr(estGain) : "—"}</div></div>
+            </div>
+          )}
+          {tgOn && tgEdit && (
+            <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
+              <input className="input text-right" type="number" step="0.05" value={tg} autoFocus onChange={(e) => setTg(e.target.value)} placeholder={`Target (${long ? "above" : "below"} ${price(avg)})`} />
+              <button className="btn bg-buy px-4 text-white" disabled={busy || !tg} onClick={saveTg}>Set</button>
+            </div>
+          )}
+        </div>
+
+        {/* partial-exit quantity */}
         <div className="flex items-center justify-between">
-          <span className="text-[16px] lg:text-[17px] text-muted">Exit quantity</span>
-          <div className="flex items-center rounded-full bg-panel2 px-2 py-1.5">
-            <button aria-label="Less" className="h-11 w-11 grid place-items-center rounded-full transition-colors hover:bg-panel/70 active:bg-panel" onClick={() => setQty(String(Math.max(step, Number(qty) - step)))}><Minus size={20} /></button>
-            <input aria-label="Exit quantity" className="w-20 bg-transparent text-center text-[16px] lg:text-[18px] font-medium outline-none" type="number" value={qty} onChange={(e) => setQty(e.target.value)} />
-            <button aria-label="More" className="h-11 w-11 grid place-items-center rounded-full transition-colors hover:bg-panel/70 active:bg-panel" onClick={() => setQty(String(Math.min(p.quantity, Number(qty) + step)))}><Plus size={20} /></button>
+          <span className="text-[15px] text-muted">Exit quantity</span>
+          <div className="flex items-center rounded-full bg-panel2 px-2 py-1">
+            <button aria-label="Less" className="grid h-10 w-10 place-items-center rounded-full hover:bg-panel/70 active:bg-panel" onClick={() => setQty(String(Math.max(step, Number(qty) - step)))}><Minus size={18} /></button>
+            <input aria-label="Exit quantity" className="w-16 bg-transparent text-center text-[16px] font-medium outline-none" type="number" value={qty} onChange={(e) => setQty(e.target.value)} />
+            <button aria-label="More" className="grid h-10 w-10 place-items-center rounded-full hover:bg-panel/70 active:bg-panel" onClick={() => setQty(String(Math.min(p.quantity, Number(qty) + step)))}><Plus size={18} /></button>
           </div>
         </div>
+
+        {err && <div role="alert" className="text-[13px] lg:text-[14px] text-sell">{err}</div>}
+        {note && !err && <div role="status" className="text-[13px] text-buy">{note}</div>}
+
+        {isFno && (
+          <Link to={chartUrl(p)} className="flex items-center justify-center gap-2 rounded-xl bg-panel2 py-3 text-[14px] text-muted hover:text-ink"><Link2 size={16} /> Option chain &amp; chart</Link>
+        )}
+
         <div className="grid grid-cols-2 gap-3">
-          <label className="block"><span className="text-[13px] lg:text-[14px] text-muted">Stop loss</span><input className="input mt-1 text-right" type="number" step="0.05" value={sl} onChange={(e) => setSl(e.target.value)} placeholder="—" /></label>
-          <label className="block"><span className="text-[13px] lg:text-[14px] text-muted">Target</span><input className="input mt-1 text-right" type="number" step="0.05" value={tg} onChange={(e) => setTg(e.target.value)} placeholder="—" /></label>
-        </div>
-        {err && <div role="alert" className="text-[13px] lg:text-[14px] text-down">{err}</div>}
-        <div className="grid grid-cols-2 gap-3">
-          <button className="btn-outline py-3.5 text-[15px] lg:text-[16px]" disabled={busy} onClick={save}>Save SL / Target</button>
-          <button className={`btn py-3.5 text-[15px] lg:text-[16px] text-white ${p.side === "BUY" ? "bg-sell" : "bg-buy"}`} disabled={busy || !(Number(qty) > 0)} onClick={exit}>
-            {busy ? "Please wait…" : Number(qty) < p.quantity ? "Partial exit" : "Exit position"}
+          <button className="btn bg-buy py-3.5 text-[15.5px] text-white disabled:opacity-60" disabled={busy} onClick={() => nav(chartUrl(p))}>Add</button>
+          <button className="btn bg-sell py-3.5 text-[15.5px] text-white disabled:opacity-60" disabled={busy || !(Number(qty) > 0)} onClick={exit}>
+            {busy ? "Please wait…" : Number(qty) < p.quantity ? `Exit ${qty}` : "Exit"}
           </button>
         </div>
-        <Link to={chartUrl(p)} className="flex items-center justify-center gap-2 text-[14px] lg:text-[15px] text-muted transition-colors hover:text-ink"><LineChart size={17} /> Open chart</Link>
       </div>
     </Sheet>
   );
@@ -167,7 +275,8 @@ export default function PositionsPage() {
       )}
       {picked && (
         <ActionSheet p={picked} ltp={ltpOf(picked)} accountId={accountId} onClose={() => setPicked(null)}
-                     onDone={(m) => { setPicked(null); setMsg(m); load(); refreshAccounts(); setTimeout(() => setMsg(""), 5000); }} />
+                     onReload={() => { load(); refreshAccounts(); }}
+                     onExited={(m) => { setPicked(null); setMsg(m); load(); refreshAccounts(); setTimeout(() => setMsg(""), 5000); }} />
       )}
     </div>
   );

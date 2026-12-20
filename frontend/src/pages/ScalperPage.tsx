@@ -7,6 +7,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import ChartView from "../charts/ChartView";
+import type { PriceLine } from "../charts/CandleChart";
 import type { OptLeg } from "../components/OptionChainScreen";
 import { Segmented, Sheet, Switch } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
@@ -23,7 +24,7 @@ const commodityOf = (f: Fno | null) => !!f && (f.chart_exchange === "MCX" || f.c
 interface ChainLeg extends OptLeg { volume?: number | null }
 interface Chain { spot: string | null; atm_strike: string | null; lot_size: number; rows: { strike: string; ce: ChainLeg | null; pe: ChainLeg | null }[] }
 interface Quote { symbol: string; exchange: string; token?: string; name?: string | null; ltp: string | null; prev_close: string | null; change: string | null; pct: string | null }
-interface Position { id: number; symbol: string; side: string; quantity: number; avg_price: string; ltp?: string | null; unrealized_pnl?: string | null; product: string }
+interface Position { id: number; symbol: string; side: string; quantity: number; avg_price: string; ltp?: string | null; unrealized_pnl?: string | null; stop_loss?: string | null; target?: string | null; product: string }
 interface Order { id: number; symbol: string; side: string; quantity: number; status: string; order_type: string; exec_price: string | null; limit_price: string | null; created_at: string; cancellable?: boolean }
 interface Alert { id: string; key: string; label: string; op: "above" | "below"; price: number }
 type Kind = "CE" | "PE";
@@ -161,6 +162,14 @@ export default function ScalperPage() {
   const [toast, setToast] = useState("");
   const say = (t: string) => { setToast(t); window.setTimeout(() => setToast(""), 3200); };
   const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; title: string; detail: string } | null>(null);
+  const resultTimer = useRef<number | undefined>(undefined);
+  const showResult = (ok: boolean, title: string, detail: string) => {
+    setResult({ ok, title, detail });
+    try { navigator.vibrate?.(ok ? [20, 40, 20] : 200); } catch { /* not supported */ }
+    window.clearTimeout(resultTimer.current);
+    resultTimer.current = window.setTimeout(() => setResult(null), 4500);
+  };
   const [positions, setPositions] = useState<Position[] | null>(null);
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [alerts, setAlerts] = useState<Alert[]>(loadAlerts);
@@ -232,6 +241,35 @@ export default function ScalperPage() {
   }, [accountId]);
   useEffect(() => { loadPnl(); const t = setInterval(loadPnl, 5000); return () => clearInterval(t); }, [loadPnl]);
 
+  // keep open positions fresh so the chart can draw your entry / SL / target lines
+  const loadPositions = useCallback(() => {
+    if (!accountId) return;
+    api<Position[]>(`/api/accounts/${accountId}/positions`).then(setPositions).catch(() => {});
+  }, [accountId]);
+  useEffect(() => { loadPositions(); const t = setInterval(loadPositions, 5000); return () => clearInterval(t); }, [loadPositions]);
+
+  // your entry / SL / target drawn on a leg's chart; drag the SL or target line up/down to trail it (saved on release)
+  const linesFor = useCallback((legSymbol: string): PriceLine[] =>
+    (positions ?? []).filter((p) => p.symbol === legSymbol).flatMap((p): PriceLine[] => {
+      const base = { side: p.side, qty: p.quantity, entry: Number(p.avg_price) };
+      const pnl = p.unrealized_pnl != null ? ` · ${inr(p.unrealized_pnl, true)}` : "";
+      return [
+        { price: Number(p.avg_price), color: "#2563eb", title: `${p.side} ${p.quantity}${pnl}` },
+        ...(p.stop_loss ? [{ price: Number(p.stop_loss), color: "#d33a3a", title: "SL", dashed: true, drag: { id: `sl:${p.id}`, label: "SL", ...base } }] : []),
+        ...(p.target ? [{ price: Number(p.target), color: "#1a9a6b", title: "Target", dashed: true, drag: { id: `tg:${p.id}`, label: "Target", ...base } }] : []),
+      ];
+    }), [positions]);
+  const onLineDrag = useCallback(async (id: string, level: number): Promise<boolean> => {
+    const [k, pid] = id.split(":");
+    if (!accountId) return false;
+    try {
+      await api(`/api/accounts/${accountId}/positions/${pid}`, { method: "PATCH", json: k === "sl" ? { stop_loss: level } : { target: level } });
+      say(`${k === "sl" ? "Stop loss" : "Target"} moved to ${level.toFixed(2)}`);
+      loadPositions();
+      return true;
+    } catch (e) { say((e as Error).message); return false; }
+  }, [accountId, loadPositions]);  // eslint-disable-line react-hooks/exhaustive-deps
+
   // the option legs on screen
   const row = chain?.rows.find((r) => r.strike === strike) ?? null;
   const legOf = (k: Kind) => (row ? (k === "CE" ? row.ce : row.pe) : null);
@@ -290,10 +328,16 @@ export default function ScalperPage() {
           target: ltp != null && tp > 0 && ltp + dir * tp > 0 ? (ltp + dir * tp).toFixed(2) : undefined,
         },
       });
-      say(r.status === "REJECTED" ? `Rejected: ${r.reject_reason ?? ""}` : `${side} ${lots} lot${lots > 1 ? "s" : ""} ${r.status.toLowerCase()}${r.exec_price ? ` at ${Number(r.exec_price).toFixed(2)}` : ""}`);
+      if (r.status === "REJECTED") {
+        showResult(false, "Order rejected", r.reject_reason || "Broker rejected the order");
+      } else {
+        const filled = r.status === "COMPLETE" || r.status === "FILLED";
+        const px = r.exec_price ? ` @ ${Number(r.exec_price).toFixed(2)}` : "";
+        showResult(true, `${side} ${lots} lot${lots > 1 ? "s" : ""} ${filled ? "filled" : r.status.toLowerCase()}`, `${leg.symbol}${px}`);
+      }
       loadPnl();
     } catch (e) {
-      say((e as Error).message);
+      showResult(false, "Order failed", (e as Error).message);
     } finally { setBusy(false); }
   };
 
@@ -333,6 +377,7 @@ export default function ScalperPage() {
                  right={intervalPill(which)} lots={lots} onLots={which === "top" ? setLotsTop : setLotsBottom}
                  chart={(h) => leg
                    ? <ChartView key={leg.symbol} symbol={leg.symbol} exchange={leg.exchange} height={h} variant="scalper" prefsKey={`sahi.scalper.chart.${which}`}
+                                lines={linesFor(leg.symbol)} onLineDrag={onLineDrag}
                                 tf={which === "top" ? tfTop : tfBottom} onTf={(t) => setTf(which, t)} menuOpen={menu === which} onMenuClose={() => setMenu(null)}
                                 crosshairAt={crossFor(which)} onCrosshair={onCross(which)} />
                    : <div className="h-full grid place-items-center text-muted text-[14px]">{chain ? "No contract at this strike" : "Loading option chain…"}</div>} />
@@ -413,18 +458,32 @@ export default function ScalperPage() {
       <div className="shrink-0 bg-panel px-3 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom))] grid grid-cols-2 gap-3">
         {prefs.layout === "callput" ? (
           <>
-            <button disabled={busy || !topLeg} className="btn h-11 text-[15.5px] text-white bg-buy" onClick={() => place(topLeg, "BUY", lotsTop)}>Buy Call · {lotsTop}</button>
-            <button disabled={busy || !bottomLeg} className="btn h-11 text-[15.5px] text-white bg-buy" onClick={() => place(bottomLeg, "BUY", lotsBottom)}>Buy Put · {lotsBottom}</button>
+            <button disabled={busy || !topLeg} className="btn h-11 text-[15.5px] text-white bg-buy" onClick={() => place(topLeg, "BUY", lotsTop)}>{busy ? "Placing…" : `Buy Call · ${lotsTop}`}</button>
+            <button disabled={busy || !bottomLeg} className="btn h-11 text-[15.5px] text-white bg-buy" onClick={() => place(bottomLeg, "BUY", lotsBottom)}>{busy ? "Placing…" : `Buy Put · ${lotsBottom}`}</button>
           </>
         ) : (
           <>
-            <button disabled={busy || !tradeLeg} className="btn h-11 text-[15.5px] text-white bg-buy" onClick={() => place(tradeLeg, "BUY", lotsBottom)}>Buy {kind === "CE" ? "Call" : "Put"} · {lotsBottom}</button>
-            <button disabled={busy || !tradeLeg} className="btn h-11 text-[15.5px] text-white bg-sell" onClick={() => place(tradeLeg, "SELL", lotsBottom)}>Sell {kind === "CE" ? "Call" : "Put"} · {lotsBottom}</button>
+            <button disabled={busy || !tradeLeg} className="btn h-11 text-[15.5px] text-white bg-buy" onClick={() => place(tradeLeg, "BUY", lotsBottom)}>{busy ? "Placing…" : `Buy ${kind === "CE" ? "Call" : "Put"} · ${lotsBottom}`}</button>
+            <button disabled={busy || !tradeLeg} className="btn h-11 text-[15.5px] text-white bg-sell" onClick={() => place(tradeLeg, "SELL", lotsBottom)}>{busy ? "Placing…" : `Sell ${kind === "CE" ? "Call" : "Put"} · ${lotsBottom}`}</button>
           </>
         )}
       </div>
 
       {toast && <div role="status" className="fixed left-1/2 -translate-x-1/2 bottom-24 z-[80] max-w-[90vw] rounded-2xl bg-ink text-onink px-4 py-2.5 text-[14px] text-center animate-fade">{toast}</div>}
+
+      {result && (
+        <div role="status" aria-live="assertive" onClick={() => setResult(null)}
+             className="fixed left-1/2 -translate-x-1/2 bottom-28 z-[90] w-[92vw] max-w-sm cursor-pointer animate-fade">
+          <div className={`rounded-2xl px-4 py-3 flex items-center gap-3 shadow-2xl text-white ${result.ok ? "bg-buy" : "bg-sell"}`}>
+            <div className="shrink-0 h-10 w-10 rounded-full bg-white/20 grid place-items-center text-[22px] font-bold leading-none">{result.ok ? "✓" : "!"}</div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[15.5px] font-semibold leading-tight">{result.title}</div>
+              <div className="text-[13px] text-white/85 truncate">{result.detail}</div>
+            </div>
+            <span className="text-[12px] text-white/70 shrink-0">Tap ✕</span>
+          </div>
+        </div>
+      )}
 
       {/* ------------------------------------------------ sheets */}
       <Sheet open={sheet === "positions"} onClose={() => setSheet(null)} label="Positions">
