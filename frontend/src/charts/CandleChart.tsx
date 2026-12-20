@@ -33,7 +33,7 @@ export interface PriceLine { price: number; color: string; title: string; dashed
 export type Drawing =
   | { kind: "hline"; price: number }
   | { kind: "trend"; a: { time: number; price: number }; b: { time: number; price: number } };
-export type DrawMode = "hline" | "trend" | null;
+export type DrawMode = "hline" | "trend" | "order" | null;
 
 const HIT_PX = 8;        // how close (in px) the pointer must be to grab a line
 const TICK = 0.05;       // NSE tick size
@@ -49,7 +49,7 @@ const f2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, 
 export default function CandleChart({
   candles, ma, height = 520, lines = [], showBB = false, live = null, tfSeconds, onLineDrag,
   type = "candles", showVolume = true, grid = false, rangeDays = null, sync,
-  drawMode = null, drawings = [], onDraw, fullscreen = false, onFullscreen, crosshairAt, onCrosshair, topMargin = 0.1,
+  drawMode = null, drawings = [], onDraw, onPricePick, fullscreen = false, onFullscreen, crosshairAt, onCrosshair, topMargin = 0.1,
 }: {
   candles: Candle[]; ma: { period: number; color: string }[]; height?: number; lines?: PriceLine[]; showBB?: boolean;
   /** latest pushed price: moves the last candle (or opens the next one on an intraday timeframe) */
@@ -62,6 +62,8 @@ export default function CandleChart({
   /** keeps the RSI pane under the chart scrolled together with it */
   sync?: ChartSync;
   drawMode?: DrawMode; drawings?: Drawing[]; onDraw?: (d: Drawing) => void;
+  /** in "order" draw mode, a tap on the chart reports the price there (for a from-chart order / alert) */
+  onPricePick?: (price: number) => void;
   fullscreen?: boolean; onFullscreen?: () => void;
   /** crosshair sync between charts: show the crosshair at this bar time (null hides it) / report where the user points */
   crosshairAt?: number | null; onCrosshair?: (time: number | null) => void;
@@ -89,6 +91,8 @@ export default function CandleChart({
   drawModeRef.current = drawMode;
   const onDrawRef = useRef(onDraw);
   onDrawRef.current = onDraw;
+  const onPricePickRef = useRef(onPricePick);
+  onPricePickRef.current = onPricePick;
   const pendingRef = useRef<{ time: number; price: number } | null>(null);   // first point of a trend line
   if (drawMode !== "trend") pendingRef.current = null;
 
@@ -374,6 +378,7 @@ export default function CandleChart({
       const price = s.coordinateToPrice(param.point.y);
       if (price == null) return;
       const p = Number(price.toFixed(2));
+      if (mode === "order") { onPricePickRef.current?.(p); return; }
       if (mode === "hline") { onDrawRef.current?.({ kind: "hline", price: p }); return; }
       const t = param.time as number | undefined;
       if (t == null) return;

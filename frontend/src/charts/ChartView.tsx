@@ -89,7 +89,7 @@ function SwitchRow({ label, sub, on, onChange }: { label: string; sub?: string; 
 }
 
 export default function ChartView({ symbol, exchange, height = 300, lines, onLineDrag, variant = "page", prefsKey = PREFS_KEY,
-  tf: tfProp, onTf, menuOpen = false, onMenuClose, crosshairAt, onCrosshair }: {
+  tf: tfProp, onTf, menuOpen = false, onMenuClose, crosshairAt, onCrosshair, orderArm = false, onOrderPrice }: {
   symbol: string; exchange: string; height?: number; lines?: PriceLine[];
   onLineDrag?: (id: string, price: number) => Promise<boolean>;
   /** "scalper": no tool boxes or full screen; the interval pill of the card opens one sheet with the tools and every interval */
@@ -98,6 +98,8 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
   tf?: string; onTf?: (tf: string) => void;
   menuOpen?: boolean; onMenuClose?: () => void;
   crosshairAt?: number | null; onCrosshair?: (time: number | null) => void;
+  /** armed: the next tap on the chart reports its price (for a from-chart order / alert) instead of moving the crosshair */
+  orderArm?: boolean; onOrderPrice?: (price: number) => void;
 }) {
   const scalper = variant === "scalper";
   const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs(prefsKey, scalper ? { ...DEFAULTS, rsi: false, tf: "5m" } : DEFAULTS));
@@ -188,7 +190,8 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
           <CandleChart key={`${symbol}:${tf}`} candles={candles} ma={ma} height={chartH} lines={lines} showBB={prefs.bb} live={live}
                        tfSeconds={tfSeconds(tf)} onLineDrag={onLineDrag} type={prefs.type} showVolume={prefs.volume} grid={prefs.grid}
                        rangeDays={range[3]} sync={sync}
-                       drawMode={drawMode} drawings={drawings} onDraw={(d) => { saveDrawings([...drawings, d]); setDrawMode(null); }}
+                       drawMode={orderArm ? "order" : drawMode} drawings={drawings} onDraw={(d) => { saveDrawings([...drawings, d]); setDrawMode(null); }}
+                       onPricePick={onOrderPrice}
                        fullscreen={full} onFullscreen={scalper ? undefined : () => setFull(!full)}
                        crosshairAt={crosshairAt} onCrosshair={onCrosshair} topMargin={scalper ? 0.17 : 0.1} />
         )}

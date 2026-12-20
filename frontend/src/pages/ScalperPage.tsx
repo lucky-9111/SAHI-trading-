@@ -270,6 +270,10 @@ export default function ScalperPage() {
     } catch (e) { say((e as Error).message); return false; }
   }, [accountId, loadPositions]);  // eslint-disable-line react-hooks/exhaustive-deps
 
+  // from-chart order: arm the trade chart, then a tap reports its price and opens the action menu
+  const [arm, setArm] = useState(false);
+  const [orderMenu, setOrderMenu] = useState<{ leg: ChainLeg; price: number } | null>(null);
+
   // the option legs on screen
   const row = chain?.rows.find((r) => r.strike === strike) ?? null;
   const legOf = (k: Kind) => (row ? (k === "CE" ? row.ce : row.pe) : null);
@@ -311,21 +315,29 @@ export default function ScalperPage() {
     if (s === "funds") refreshAccounts().catch(() => {});
   };
 
-  const place = async (leg: ChainLeg | null, side: "BUY" | "SELL", lots: number) => {
+  const place = async (leg: ChainLeg | null, side: "BUY" | "SELL", lots: number, pre?: { price: number }) => {
     if (!accountId || !leg) return;
     const lv = liveOf(leg);
     const ltp = lv?.ltp != null ? Number(lv.ltp) : null;
     const sl = Number(prefs.slPts), tp = Number(prefs.tpPts);
     const dir = side === "BUY" ? 1 : -1;
+    // from-chart pre-order: a BUY above (SELL below) the current price is a stop (SL-M on the trigger); otherwise a limit at that price
+    let orderType = "MARKET"; let limitPrice: string | undefined; let triggerPrice: string | undefined;
+    if (pre) {
+      const isStop = ltp != null && (side === "BUY" ? pre.price >= ltp : pre.price <= ltp);
+      if (isStop) { orderType = "SL-M"; triggerPrice = pre.price.toFixed(2); }
+      else { orderType = "LIMIT"; limitPrice = pre.price.toFixed(2); }
+    }
     setBusy(true);
     try {
       const r = await api<{ status: string; reject_reason: string | null; exec_price: string | null }>(`/api/accounts/${accountId}/orders`, {
         method: "POST",
         json: {
-          symbol: leg.symbol, exchange: leg.exchange, side, order_type: "MARKET", product: prefs.product, validity: "DAY",
+          symbol: leg.symbol, exchange: leg.exchange, side, order_type: orderType, product: prefs.product, validity: "DAY",
           quantity: lots * leg.lot_size, idempotency_key: uuid(),
-          stop_loss: ltp != null && sl > 0 && ltp - dir * sl > 0 ? (ltp - dir * sl).toFixed(2) : undefined,
-          target: ltp != null && tp > 0 && ltp + dir * tp > 0 ? (ltp + dir * tp).toFixed(2) : undefined,
+          limit_price: limitPrice, trigger_price: triggerPrice,
+          stop_loss: !pre && ltp != null && sl > 0 && ltp - dir * sl > 0 ? (ltp - dir * sl).toFixed(2) : undefined,
+          target: !pre && ltp != null && tp > 0 && ltp + dir * tp > 0 ? (ltp + dir * tp).toFixed(2) : undefined,
         },
       });
       if (r.status === "REJECTED") {
@@ -378,6 +390,7 @@ export default function ScalperPage() {
                  chart={(h) => leg
                    ? <ChartView key={leg.symbol} symbol={leg.symbol} exchange={leg.exchange} height={h} variant="scalper" prefsKey={`sahi.scalper.chart.${which}`}
                                 lines={linesFor(leg.symbol)} onLineDrag={onLineDrag}
+                                orderArm={arm && which === "bottom"} onOrderPrice={(price) => { setArm(false); setOrderMenu({ leg, price }); }}
                                 tf={which === "top" ? tfTop : tfBottom} onTf={(t) => setTf(which, t)} menuOpen={menu === which} onMenuClose={() => setMenu(null)}
                                 crosshairAt={crossFor(which)} onCrosshair={onCross(which)} />
                    : <div className="h-full grid place-items-center text-muted text-[14px]">{chain ? "No contract at this strike" : "Loading option chain…"}</div>} />
@@ -454,6 +467,23 @@ export default function ScalperPage() {
         </div>
       </div>
 
+      {/* order from chart: arm, then tap the chart to pick a price */}
+      {prefs.layout !== "callput" && (
+        <div className="shrink-0 bg-panel px-3 pt-1.5">
+          {arm ? (
+            <div className="flex items-center justify-between rounded-xl bg-soft px-3.5 py-2 text-[13.5px] animate-fade">
+              <span>Tap the chart at your price</span>
+              <button className="font-medium underline underline-offset-2" onClick={() => setArm(false)}>Cancel</button>
+            </div>
+          ) : (
+            <button disabled={!tradeLeg} onClick={() => setArm(true)}
+                    className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-soft text-[13.5px] press disabled:opacity-50">
+              <Plus size={16} strokeWidth={2.2} /> Order from chart
+            </button>
+          )}
+        </div>
+      )}
+
       {/* quick trade */}
       <div className="shrink-0 bg-panel px-3 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom))] grid grid-cols-2 gap-3">
         {prefs.layout === "callput" ? (
@@ -468,6 +498,27 @@ export default function ScalperPage() {
           </>
         )}
       </div>
+
+      {orderMenu && (() => {
+        const l = orderMenu.leg, p = orderMenu.price;
+        const cur = liveOf(l)?.ltp != null ? Number(liveOf(l)!.ltp) : null;
+        const buyKind = cur != null && p >= cur ? "trigger" : "limit";
+        const sellKind = cur != null && p <= cur ? "trigger" : "limit";
+        return (
+          <Sheet open onClose={() => setOrderMenu(null)} label="Trade from chart">
+            <div className="px-5 pt-1 pb-6 space-y-2.5">
+              <div className="text-center text-[15px] text-muted">At price <b className="text-ink">{p.toFixed(2)}</b>{cur != null && <> · LTP {cur.toFixed(2)}</>}</div>
+              <button className="btn h-12 w-full bg-buy text-[15.5px] text-white" onClick={() => { setOrderMenu(null); place(l, "BUY", lotsBottom, { price: p }); }}>Buy {lotsBottom} lot · {buyKind}</button>
+              <button className="btn h-12 w-full bg-sell text-[15.5px] text-white" onClick={() => { setOrderMenu(null); place(l, "SELL", lotsBottom, { price: p }); }}>Sell {lotsBottom} lot · {sellKind}</button>
+              <button className="btn-outline h-12 w-full text-[15.5px]" onClick={() => {
+                const c = cur ?? p, key = l.token ? `${l.exchange}:${l.token}` : "";
+                saveAlerts([...alerts, { id: uuid(), key, label: legLabel(l), op: p >= c ? "above" : "below", price: p }]);
+                setOrderMenu(null); say(`Alert set at ${p.toFixed(2)}`);
+              }}>Create alert at {p.toFixed(2)}</button>
+            </div>
+          </Sheet>
+        );
+      })()}
 
       {toast && <div role="status" className="fixed left-1/2 -translate-x-1/2 bottom-24 z-[80] max-w-[90vw] rounded-2xl bg-ink text-onink px-4 py-2.5 text-[14px] text-center animate-fade">{toast}</div>}
 
