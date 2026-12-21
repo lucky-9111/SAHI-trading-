@@ -62,8 +62,10 @@ function LevelCard({ badge, badgeCls, title, hint, on, onToggle, children, locke
   );
 }
 
-export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ", pct, onDone, initialSide = "BUY", sheet = false, token }: {
+export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ", pct, onDone, onPlaced, initialSide = "BUY", sheet = false, token }: {
   symbol: string; exchange: string; lotSize?: number; itype?: "EQ" | "FUT" | "OPT"; pct?: string | null; onDone?: () => void;
+  /** called once the backend accepted the order (not rejected), with the result text: a sheet closes itself here */
+  onPlaced?: (text: string) => void;
   initialSide?: Side; sheet?: boolean; token?: string;
 }) {
   const { accountId, refreshAccounts } = useAuth();
@@ -161,9 +163,12 @@ export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ"
       }
       if (r.status === "REJECTED" && r.reject_reason?.startsWith("Market closed")) setClosedMsg(r.reject_reason);  // the backend has the last word
       else if (r.status === "REJECTED") setResult({ ok: false, text: `Order rejected: ${r.reject_reason}` });
-      else setResult({ ok: true, text: texts[r.status] ?? `Order #${r.id}: ${r.status}` });
+      const accepted = r.status !== "REJECTED";
+      const text = texts[r.status] ?? `Order #${r.id}: ${r.status}`;
+      if (accepted) setResult({ ok: true, text });
       await refreshAccounts();
       onDone?.();
+      if (accepted) onPlaced?.(text);       // a rejection stays on screen so it can be fixed
     } catch (e) {
       setResult({ ok: false, text: (e as Error).message });
     } finally {

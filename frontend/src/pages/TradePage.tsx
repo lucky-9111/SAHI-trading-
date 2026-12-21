@@ -206,7 +206,8 @@ export default function TradePage() {
   const panel = (side: "BUY" | "SELL", inSheet: boolean) => contract && (
     <OrderPanel key={contract.symbol + side + inSheet} symbol={contract.symbol} exchange={contract.exchange} lotSize={contract.lot} itype={contract.itype}
                 pct={contract.pct} token={contract.token} initialSide={side} sheet={inSheet}
-                onDone={() => setCtxKey((k) => k + 1)} />
+                onDone={() => setCtxKey((k) => k + 1)}
+                onPlaced={inSheet ? (text) => { setSheet(null); flash(text); } : undefined} />
   );
 
   // depth and live snapshot: the stock, the future on screen, or the index (snapshot only); not on the option chain
