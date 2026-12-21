@@ -58,3 +58,21 @@ describe("OrderPanel auto trade", () => {
     expect(screen.getByText(/Buys when the price rises to ₹1,015/)).toBeTruthy();
   });
 });
+
+describe("OrderPanel from the chart's (+)", () => {
+  beforeEach(() => {
+    api.mockReset();
+    api.mockImplementation(async (path: string) => (path === "/api/strategies" ? [{ id: 1, name: "Manual" }] : preview));
+  });
+
+  it("opens a stop (trigger) order at the tapped price", () => {
+    render(<OrderPanel symbol="RELIANCE" exchange="NSE" initialType="SL-M" initialPrice={1012.5} />);
+    expect((screen.getByLabelText("Trigger price") as HTMLInputElement).value).toBe("1012.50");
+    expect(screen.queryByLabelText("Limit price")).toBeNull();
+  });
+
+  it("opens a limit order at the tapped price", () => {
+    render(<OrderPanel symbol="RELIANCE" exchange="NSE" initialSide="SELL" initialType="LIMIT" initialPrice={987} />);
+    expect((screen.getByLabelText("Limit price") as HTMLInputElement).value).toBe("987.00");
+  });
+});

@@ -62,20 +62,22 @@ function LevelCard({ badge, badgeCls, title, hint, on, onToggle, children, locke
   );
 }
 
-export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ", pct, onDone, onPlaced, initialSide = "BUY", sheet = false, token }: {
+export default function OrderPanel({ symbol, exchange, lotSize = 1, itype = "EQ", pct, onDone, onPlaced, initialSide = "BUY", sheet = false, token, initialType, initialPrice }: {
   symbol: string; exchange: string; lotSize?: number; itype?: "EQ" | "FUT" | "OPT"; pct?: string | null; onDone?: () => void;
   /** called once the backend accepted the order (not rejected), with the result text: a sheet closes itself here */
   onPlaced?: (text: string) => void;
   initialSide?: Side; sheet?: boolean; token?: string;
+  /** opened from the chart's (+): a LIMIT (limit price) or SL-M (trigger price) at the tapped price */
+  initialType?: "LIMIT" | "SL-M"; initialPrice?: number;
 }) {
   const { accountId, refreshAccounts } = useAuth();
   const [side, setSide] = useState<Side>(initialSide);
-  const [orderType, setOrderType] = useState<OrderType>("MARKET");
+  const [orderType, setOrderType] = useState<OrderType>(initialType ?? "MARKET");
   const [product, setProduct] = useState<string>(itype === "EQ" ? "DELIVERY" : "INTRADAY");
   const [validity, setValidity] = useState<"DAY" | "GTT">("DAY");
   const [qty, setQty] = useState("1");
-  const [price, setPrice] = useState("");
-  const [trigger, setTrigger] = useState("");
+  const [price, setPrice] = useState(initialType === "LIMIT" && initialPrice ? initialPrice.toFixed(2) : "");
+  const [trigger, setTrigger] = useState(initialType === "SL-M" && initialPrice ? initialPrice.toFixed(2) : "");
   const [slOn, setSlOn] = useState(false);
   const [tpOn, setTpOn] = useState(false);
   const [sl, setSl] = useState("");

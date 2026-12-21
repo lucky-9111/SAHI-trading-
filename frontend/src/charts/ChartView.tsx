@@ -1,9 +1,12 @@
-import { ArrowLeftRight, Check, Pencil, Plus, Settings, TrendingUp, Minus, Trash2, X } from "lucide-react";
+import { ArrowLeftRight, Check, ChevronRight, Pencil, Plus, Settings, TrendingUp, Minus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { lockPageScroll, Segmented, Sheet, Switch } from "../components/ui";
 import { useLiveTick } from "../utils/liveSocket";
 import CandleChart, { type Candle, type Drawing, type DrawMode, type PriceLine } from "./CandleChart";
 import { ChartSync } from "./chartUtils";
+
+/** one row of the chart's (+) menu: "Buy 65 at 25,873.00 TRG" ... */
+export interface PlusAction { key: string; badge?: "B" | "S"; label: string; onClick: () => void }
 import RsiPane from "./RsiPane";
 import { useCandles } from "./useCandles";
 
@@ -89,7 +92,7 @@ function SwitchRow({ label, sub, on, onChange }: { label: string; sub?: string; 
 }
 
 export default function ChartView({ symbol, exchange, height = 300, lines, onLineDrag, variant = "page", prefsKey = PREFS_KEY,
-  tf: tfProp, onTf, menuOpen = false, onMenuClose, crosshairAt, onCrosshair, orderArm = false, onOrderPrice }: {
+  tf: tfProp, onTf, menuOpen = false, onMenuClose, crosshairAt, onCrosshair, orderArm = false, onOrderPrice, plusActions }: {
   symbol: string; exchange: string; height?: number; lines?: PriceLine[];
   onLineDrag?: (id: string, price: number) => Promise<boolean>;
   /** "scalper": no tool boxes or full screen; the interval pill of the card opens one sheet with the tools and every interval */
@@ -100,6 +103,8 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
   crosshairAt?: number | null; onCrosshair?: (time: number | null) => void;
   /** armed: the next tap on the chart reports its price (for a from-chart order / alert) instead of moving the crosshair */
   orderArm?: boolean; onOrderPrice?: (price: number) => void;
+  /** the crosshair's (+): order rows for that price (Draw horizontal line is always added). Page charts only */
+  plusActions?: (price: number) => PlusAction[];
 }) {
   const scalper = variant === "scalper";
   const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs(prefsKey, scalper ? { ...DEFAULTS, rsi: false, tf: "5m" } : DEFAULTS));
@@ -122,6 +127,7 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
     try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(next)); } catch { /* private mode */ }
     setAdding(false); setNewMin(""); setTf(t); onMenuClose?.();
   };
+  const [plusAt, setPlusAt] = useState<number | null>(null);
   const [sheet, setSheet] = useState<"range" | "interval" | "indicators" | "drawing" | "settings" | null>(null);
   const [full, setFull] = useState(false);
   const [drawMode, setDrawMode] = useState<DrawMode>(null);
@@ -193,7 +199,8 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
                        drawMode={orderArm ? "order" : drawMode} drawings={drawings} onDraw={(d) => { saveDrawings([...drawings, d]); setDrawMode(null); }}
                        onPricePick={onOrderPrice}
                        fullscreen={full} onFullscreen={scalper ? undefined : () => setFull(!full)}
-                       crosshairAt={crosshairAt} onCrosshair={onCrosshair} topMargin={scalper ? 0.17 : 0.1} />
+                       crosshairAt={crosshairAt} onCrosshair={onCrosshair} topMargin={scalper ? 0.17 : 0.1}
+                       onPlus={scalper || orderArm ? undefined : setPlusAt} />
         )}
       </div>
 
@@ -251,6 +258,26 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
           </div>
         </Sheet>
       )}
+      <Sheet open={plusAt != null} onClose={() => setPlusAt(null)} label="Order from chart">
+        {plusAt != null && (
+          <div className="px-5 lg:px-6 pt-3 pb-[calc(20px+env(safe-area-inset-bottom))]">
+            <div className="rounded-2xl border border-line overflow-hidden">
+              {[...(plusActions?.(plusAt) ?? []),
+                { key: "line", label: `Draw horizontal line @ ${plusAt.toFixed(2)}`,
+                  onClick: () => saveDrawings([...drawings, { kind: "hline", price: plusAt }]) } as PlusAction,
+              ].map((a) => (
+                <button key={a.key} className="w-full flex items-center gap-3 px-4 py-4 border-b border-line last:border-b-0 text-left text-[16px] active:bg-soft"
+                        onClick={() => { setPlusAt(null); if (a.key !== "line") setFull(false); a.onClick(); }}>
+                  {a.badge ? <span className={`h-7 w-7 shrink-0 grid place-items-center rounded-md text-[13px] font-semibold ${a.badge === "B" ? "bg-buybg text-buy" : "bg-sellbg text-sell"}`}>{a.badge}</span>
+                    : <Minus size={22} className="shrink-0 w-7" />}
+                  <span className="flex-1 min-w-0 truncate">{a.label}</span>
+                  <ChevronRight size={18} className="text-muted shrink-0" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </Sheet>
       <Sheet open={sheet === "range"} onClose={() => setSheet(null)} label="Range">
         <div className="px-5 lg:px-6 pb-[calc(16px+env(safe-area-inset-bottom))]">
           <SheetTitle>Range</SheetTitle>

@@ -2,7 +2,7 @@ import {
   CandlestickSeries, ColorType, createChart, HistogramSeries, LineSeries,
   type AutoscaleInfo, type IChartApi, type IPriceLine, type ISeriesApi, type LogicalRange, type Time, type UTCTimestamp,
 } from "lightweight-charts";
-import { Maximize, Minimize } from "lucide-react";
+import { Maximize, Minimize, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useIsDark } from "../theme";
 import { bollinger } from "../utils/indicators";
@@ -49,7 +49,7 @@ const f2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, 
 export default function CandleChart({
   candles, ma, height = 520, lines = [], showBB = false, live = null, tfSeconds, onLineDrag,
   type = "candles", showVolume = true, grid = false, rangeDays = null, sync,
-  drawMode = null, drawings = [], onDraw, onPricePick, fullscreen = false, onFullscreen, crosshairAt, onCrosshair, topMargin = 0.1,
+  drawMode = null, drawings = [], onDraw, onPricePick, fullscreen = false, onFullscreen, crosshairAt, onCrosshair, topMargin = 0.1, onPlus,
 }: {
   candles: Candle[]; ma: { period: number; color: string }[]; height?: number; lines?: PriceLine[]; showBB?: boolean;
   /** latest pushed price: moves the last candle (or opens the next one on an intraday timeframe) */
@@ -69,6 +69,8 @@ export default function CandleChart({
   crosshairAt?: number | null; onCrosshair?: (time: number | null) => void;
   /** empty share of the height above the highest bar (room for a pill over the chart) */
   topMargin?: number;
+  /** a (+) follows the crosshair next to the price axis (as in the SAHI app); a tap reports the price there */
+  onPlus?: (price: number) => void;
 }) {
   const onCrossRef = useRef(onCrosshair);
   onCrossRef.current = onCrosshair;
@@ -93,6 +95,7 @@ export default function CandleChart({
   onDrawRef.current = onDraw;
   const onPricePickRef = useRef(onPricePick);
   onPricePickRef.current = onPricePick;
+  const [plus, setPlus] = useState<{ y: number; price: number } | null>(null);   // where the crosshair's (+) sits
   const pendingRef = useRef<{ time: number; price: number } | null>(null);   // first point of a trend line
   if (drawMode !== "trend") pendingRef.current = null;
 
@@ -366,6 +369,10 @@ export default function CandleChart({
       if (param.sourceEvent || !param.point) onCrossRef.current?.(param.point && t != null ? t : null);   // only the user's own pointer
       const bars = barsRef.current;
       const i = t != null ? index.get(t) ?? (bars.at(-1)?.time === t ? bars.length - 1 : undefined) : undefined;
+      if (param.sourceEvent && param.point && seriesRef.current) {          // the (+) stays where it was when the pointer leaves for the button itself
+        const pr = seriesRef.current.coordinateToPrice(param.point.y);
+        if (pr != null) setPlus({ y: param.point.y, price: Number(pr.toFixed(2)) });
+      }
       if (i == null || !param.point) { hoverRef.current = false; setOhlc(null); return; }
       hoverRef.current = true;
       setOhlc({ bar: bars[i], prevClose: i > 0 ? bars[i - 1].close : null });
@@ -454,7 +461,7 @@ export default function CandleChart({
   const up = b ? b.close >= b.open : true;
   const chg = b && ohlc?.prevClose ? b.close - ohlc.prevClose : null;
   return (
-    <div className="relative w-full" style={{ height }}>
+    <div className="relative w-full" style={{ height }} onMouseLeave={() => setPlus(null)}>
       <div ref={el} className="w-full h-full" />
       <div ref={sepBoxRef} className="absolute inset-0 pointer-events-none overflow-hidden z-[2]" />
       <svg ref={svgRef} className="absolute left-0 top-0 pointer-events-none z-[2]" />
@@ -473,6 +480,13 @@ export default function CandleChart({
           {chg != null && <span className={chg >= 0 ? "text-up" : "text-down"}>{chg >= 0 ? "+" : ""}{f2(chg)} ({chg >= 0 ? "+" : ""}{((chg / ohlc!.prevClose!) * 100).toFixed(2)}%)</span>}
           {b.volume > 0 && <span><span className="text-muted">Vol</span> {b.volume.toLocaleString("en-IN")}</span>}
         </div>
+      )}
+      {onPlus && plus && !drawMode && plus.y > 8 && plus.y < height - 30 && (
+        <button type="button" aria-label={`Order or line at ${plus.price.toFixed(2)}`} onClick={() => { onPlus(plus.price); setPlus(null); }}
+                className="absolute z-[6] -translate-y-1/2 grid place-items-center h-7 w-7 rounded-full bg-[#111] text-white shadow dark:bg-white dark:text-[#111]"
+                style={{ top: plus.y, right: AXIS_WIDTH + 2 }}>
+          <Plus size={17} strokeWidth={2.4} />
+        </button>
       )}
       {onFullscreen && (
         <button aria-label={fullscreen ? "Exit full screen" : "Full screen"} onClick={onFullscreen}

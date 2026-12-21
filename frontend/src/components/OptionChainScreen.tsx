@@ -8,7 +8,7 @@ import { api } from "../services/api";
 import { pnlClass } from "../utils/format";
 import { useLiveRows } from "../utils/liveSocket";
 import { useMarketStatus } from "../utils/marketStatus";
-import ChartView from "../charts/ChartView";
+import ChartView, { type PlusAction } from "../charts/ChartView";
 import BasketPanel, { type BasketItem, type StrikeRow, expiryLabel } from "./BasketPanel";
 import OptionsAnalyticsSheet from "./OptionsAnalyticsSheet";
 import { Segmented, Sheet, Switch } from "./ui";
@@ -68,7 +68,8 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
   prevClose?: number | null;
   expiries: string[]; onChart: () => void; onSearch: () => void;
   /** open the order panel for this contract */
-  onTrade: (leg: PickedLeg, side: "BUY" | "SELL") => void;
+  /** `pre`: started from the strike chart's (+): a LIMIT / SL-M at that price, pre-filled in the order panel */
+  onTrade: (leg: PickedLeg, side: "BUY" | "SELL", pre?: { type: "LIMIT" | "SL-M"; price: number }) => void;
   onScalper: () => void;
 }) {
   const nav = useNavigate();
@@ -386,7 +387,14 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
               </button>
               {pickedChart && (
                 <div className="mt-3 -mx-5 lg:-mx-6">
-                  <ChartView key={picked.symbol} symbol={picked.symbol} exchange={picked.exchange || "NFO"} height={280} />
+                  <ChartView key={picked.symbol} symbol={picked.symbol} exchange={picked.exchange || "NFO"} height={280}
+                             plusActions={(at) => (["BUY", "SELL"] as const).map((side): PlusAction => {
+                               const ltp = lv.ltp != null ? Number(lv.ltp) : null;
+                               const type = ltp == null ? "LIMIT" : (side === "BUY" ? at > ltp : at < ltp) ? "SL-M" : "LIMIT";
+                               return { key: side, badge: side === "BUY" ? "B" : "S",
+                                        label: `${side === "BUY" ? "Buy" : "Sell"} ${picked.lot_size} at ${at.toFixed(2)} ${type === "SL-M" ? "TRG" : "LMT"}`,
+                                        onClick: () => { setPicked(null); onTrade(picked, side, { type, price: at }); } };
+                             })} />
                 </div>
               )}
               <div className="mt-6 grid grid-cols-2 gap-3">

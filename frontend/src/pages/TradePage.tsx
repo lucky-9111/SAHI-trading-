@@ -2,7 +2,7 @@ import { ChevronRight, EllipsisVertical, Search, Zap } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { PriceLine } from "../charts/CandleChart";
-import ChartView from "../charts/ChartView";
+import ChartView, { type PlusAction } from "../charts/ChartView";
 import { ChartArt } from "../components/art";
 import FuturesSheet, { futureName, type FutureRow } from "../components/FuturesSheet";
 import type { QuoteRow } from "../components/market";
@@ -70,6 +70,8 @@ export default function TradePage() {
   const [fnoError, setFnoError] = useState("");
   const [ctxKey, setCtxKey] = useState(0);
   const [sheet, setSheet] = useState<"BUY" | "SELL" | null>(null);
+  // an order started from the chart's (+): its side, LIMIT / SL-M and the tapped price (pre-filled in the order panel)
+  const [pre, setPre] = useState<{ side: "BUY" | "SELL"; type: "LIMIT" | "SL-M"; price: number } | null>(null);
   const [deskSide, setDeskSide] = useState<"BUY" | "SELL">("BUY");
   const [saved, setSaved] = useState(false);
   const [futuresOpen, setFuturesOpen] = useState(false);
@@ -204,14 +206,29 @@ export default function TradePage() {
         : seg === "options" && leg ? { symbol: leg.symbol, exchange: leg.exchange ?? "NFO", itype: "OPT", lot: leg.lot_size, token: leg.token, pct: leg.pct, label: leg.label }
           : null;
   const panel = (side: "BUY" | "SELL", inSheet: boolean) => contract && (
-    <OrderPanel key={contract.symbol + side + inSheet} symbol={contract.symbol} exchange={contract.exchange} lotSize={contract.lot} itype={contract.itype}
+    <OrderPanel key={contract.symbol + side + inSheet + (pre && pre.side === side ? pre.type + pre.price : "")} symbol={contract.symbol} exchange={contract.exchange}
+                lotSize={contract.lot} itype={contract.itype}
                 pct={contract.pct} token={contract.token} initialSide={side} sheet={inSheet}
+                initialType={pre && pre.side === side ? pre.type : undefined} initialPrice={pre && pre.side === side ? pre.price : undefined}
                 onDone={() => setCtxKey((k) => k + 1)}
                 onPlaced={inSheet ? (text) => { setSheet(null); flash(text); } : undefined} />
   );
 
   // depth and live snapshot: the stock, the future on screen, or the index (snapshot only); not on the option chain
   const snapSym = seg === "options" ? null : futureMode ? fut!.symbol : isStock ? symbol : isIndexU ? symbol : null;
+  // the chart's (+), as in the SAHI app: "Buy 65 at 25,873.00 TRG" (above the price: a stop / trigger order) or "LMT" (below: a limit).
+  // Only when the chart shows the contract itself (a stock or its future; an index chart has no order rows, only the line).
+  const plusActions = (at: number): PlusAction[] => {
+    if (!contract || contract.symbol !== chartSymbol) return [];
+    const ltp = headPrice != null ? Number(headPrice) : null;
+    const typeFor = (side: "BUY" | "SELL"): "LIMIT" | "SL-M" => ltp == null ? "LIMIT" : (side === "BUY" ? at > ltp : at < ltp) ? "SL-M" : "LIMIT";
+    const row = (side: "BUY" | "SELL"): PlusAction => {
+      const type = typeFor(side);
+      return { key: side, badge: side === "BUY" ? "B" : "S", label: `${side === "BUY" ? "Buy" : "Sell"} ${contract.lot} at ${price(at)} ${type === "SL-M" ? "TRG" : "LMT"}`,
+               onClick: () => { setPre({ side, type, price: at }); if (window.innerWidth < 1024) setSheet(side); } };
+    };
+    return [row("BUY"), row("SELL")];
+  };
   const comingSoon = (what: string) => flash(`${what} is coming soon`);
   const tiles: Tile[] = [
     ...(isStock ? [{ key: "stockScalper", label: <>Stock<br />Scalper</>, onClick: () => comingSoon("Stock Scalper") }] : []),
@@ -239,7 +256,7 @@ export default function TradePage() {
   );
 
   const orderSheet = (
-    <Sheet open={!!sheet && !!contract} onClose={() => setSheet(null)} label="Place order">
+    <Sheet open={!!sheet && !!contract} onClose={() => { setSheet(null); setPre(null); }} label="Place order">
       {sheet && panel(sheet, true)}
     </Sheet>
   );
@@ -258,7 +275,7 @@ export default function TradePage() {
                              expiries={fno.option_expiries}
                              onChart={() => nav(stockUrl, { replace: true })} onSearch={() => openSearch()}
                              onScalper={() => nav(`/scalper?symbol=${encodeURIComponent(fno.underlying)}`)}
-                             onTrade={(l, side) => { setLeg(l); setDeskSide(side); if (window.innerWidth < 1024) setSheet(side); }} />
+                             onTrade={(l, side, pp) => { setLeg(l); setDeskSide(side); setPre(pp ? { side, ...pp } : null); if (window.innerWidth < 1024) setSheet(side); }} />
         </div>
         <div className="hidden lg:block lg:sticky lg:top-[96px] lg:mt-[64px]">
           {contract ? panel(deskSide, false) : <div className="card p-6 text-[14px] lg:text-[15px] text-muted">Tap a call or put price, then Buy or Sell.</div>}
@@ -313,7 +330,8 @@ export default function TradePage() {
             <EmptyState art={<ChartArt />} title="Fundamentals" text="Coming soon on this page." />
           ) : (<>
           <div className="pt-1 lg:pt-0 lg:card lg:p-4">
-            {chartSymbol ? <ChartView key={chartSymbol + seg} symbol={chartSymbol} exchange={chartExchange} height={chartH} lines={lines} onLineDrag={onLineDrag} />
+            {chartSymbol ? <ChartView key={chartSymbol + seg} symbol={chartSymbol} exchange={chartExchange} height={chartH} lines={lines} onLineDrag={onLineDrag}
+                                      plusActions={plusActions} />
               : !fnoError && <div className="skeleton mx-4 lg:mx-0" style={{ height: chartH }} />}
           </div>
 
@@ -351,7 +369,7 @@ export default function TradePage() {
 
         {/* desktop order panel */}
         <div className="hidden lg:block lg:sticky lg:top-[96px]">
-          {contract ? panel("BUY", false) : <div className="card p-6 text-[14px] lg:text-[15px] text-muted">{seg === "options" ? "Pick a call or put from the option chain to place an order." : NO_FNO_INDEX[symbol ?? ""] ? `${displayName(symbol)} futures and options are not available here.` : "An index is traded through its futures and options: choose one below the chart."}</div>}
+          {contract ? panel(pre?.side ?? "BUY", false) : <div className="card p-6 text-[14px] lg:text-[15px] text-muted">{seg === "options" ? "Pick a call or put from the option chain to place an order." : NO_FNO_INDEX[symbol ?? ""] ? `${displayName(symbol)} futures and options are not available here.` : "An index is traded through its futures and options: choose one below the chart."}</div>}
         </div>
       </div>
 
@@ -359,8 +377,8 @@ export default function TradePage() {
       <div className="lg:hidden fixed inset-x-0 bottom-0 z-30 bg-panel border-t border-line px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] grid grid-cols-2 gap-3">
         {contract ? (
           <>
-            <button className="btn h-12 text-[16.5px] text-white bg-buy" onClick={() => setSheet("BUY")}>Buy</button>
-            <button className="btn h-12 text-[16.5px] text-white bg-sell" onClick={() => setSheet("SELL")}>Sell</button>
+            <button className="btn h-12 text-[16.5px] text-white bg-buy" onClick={() => { setPre(null); setSheet("BUY"); }}>Buy</button>
+            <button className="btn h-12 text-[16.5px] text-white bg-sell" onClick={() => { setPre(null); setSheet("SELL"); }}>Sell</button>
           </>
         ) : isIndexU && seg !== "options" && fno && fno.option_expiries.length ? (
           // an index is not traded itself: its page leads into the Options Scalper (like the SAHI app's index page)
