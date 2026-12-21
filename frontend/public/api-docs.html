@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAHI Paper Trading API · Docs</title>
+<style>
+  :root { --ink:#141414; --muted:#5f5f5f; --line:#e6e6e6; --soft:#f6f6f6; --code:#f3f3f3; --accent:#1d4ed8; --get:#0f7b3f; --post:#b45309; --del:#b42318; --patch:#6d28d9; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#ececec; --muted:#a3a3a3; --line:#2d2d2d; --soft:#1b1b1b; --code:#222; --accent:#7ea6f2; --get:#4ade80; --post:#fbbf24; --del:#f87171; --patch:#c4b5fd; } body { background:#121212; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15.5px/1.6 Figtree, Inter, system-ui, "Segoe UI", Roboto, sans-serif; color:var(--ink); }
+  .wrap { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: 230px 1fr; gap: 40px; padding: 32px 24px 80px; }
+  nav { position: sticky; top: 24px; align-self: start; font-size: 14px; max-height: calc(100vh - 48px); overflow-y: auto; }
+  nav a { display:block; color:var(--muted); text-decoration:none; padding:3px 0; }
+  nav a:hover { color:var(--ink); }
+  nav .h { margin-top:14px; font-weight:600; color:var(--ink); }
+  main { min-width:0; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  h2 { font-size: 22px; margin: 44px 0 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 28px 0 6px; }
+  p, li { color: var(--ink); }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  code { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code); padding: 1px 5px; border-radius: 5px; }
+  pre { font: 12.8px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code); padding: 14px 16px; border-radius: 12px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 8px 0 14px; }
+  th, td { text-align: left; border-bottom: 1px solid var(--line); padding: 7px 10px 7px 0; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .ep { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; margin: 22px 0 4px; }
+  .m { font: 700 12px ui-monospace, Menlo, Consolas, monospace; padding: 2px 7px; border-radius: 6px; border: 1px solid currentColor; }
+  .GET { color: var(--get); } .POST { color: var(--post); } .DELETE { color: var(--del); } .PATCH { color: var(--patch); } .WS { color: var(--accent); }
+  .path { font: 600 14.5px ui-monospace, Menlo, Consolas, monospace; }
+  .tag { font-size: 12px; color: var(--muted); }
+  .note { background: var(--soft); border-left: 3px solid var(--accent); padding: 10px 14px; border-radius: 8px; margin: 14px 0; }
+  .warn { border-left-color: var(--post); }
+  a { color: var(--accent); }
+  @media (max-width: 860px) { .wrap { grid-template-columns: 1fr; } nav { position: static; max-height: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <div class="h">Getting started</div>
+  <a href="#intro">Overview</a>
+  <a href="#register">Register an app</a>
+  <a href="#auth">Authentication</a>
+  <a href="#errors">Errors &amp; limits</a>
+  <div class="h">Market data</div>
+  <a href="#search">Search instruments</a>
+  <a href="#quote">Quote</a>
+  <a href="#candles">Candles</a>
+  <a href="#ticks">Latest ticks</a>
+  <a href="#status">Market status</a>
+  <div class="h">F&amp;O</div>
+  <a href="#expiries">Expiries &amp; futures</a>
+  <a href="#chain">Option chain</a>
+  <div class="h">Trading</div>
+  <a href="#accounts">Accounts</a>
+  <a href="#place">Place order</a>
+  <a href="#preview">Preview order</a>
+  <a href="#orders">Orders</a>
+  <a href="#cancel">Cancel order</a>
+  <a href="#positions">Positions</a>
+  <a href="#exit">Exit position</a>
+  <a href="#modify">Stop-loss / target</a>
+  <a href="#trades">Trades</a>
+  <div class="h">Streaming</div>
+  <a href="#ws">WebSocket</a>
+  <div class="h">Examples</div>
+  <a href="#python">Python algo</a>
+</nav>
+<main>
+<h1>SAHI Paper Trading API</h1>
+<p class="sub">Use your SAHI paper-trading account from your own algo: live prices, candles, the option chain, and paper orders. Version 1 · 21 Dec 2026</p>
+
+<h2 id="intro">Overview</h2>
+<ul>
+  <li><b>Base URL:</b> <code>https://&lt;your-server&gt;/api</code>. Today that is <code>http://65.2.73.71/api</code>.</li>
+  <li><b>Format:</b> JSON in, JSON out. Money and prices are returned as strings with 2 decimals (for example <code>"1394.50"</code>); send them as numbers or strings.</li>
+  <li><b>Paper trading only:</b> every order is simulated against live market prices on your virtual portfolio. No real orders reach any exchange or broker.</li>
+  <li><b>Times:</b> ISO 8601. Times ending in <code>Z</code> are UTC; candle times are IST (<code>+05:30</code>).</li>
+  <li><b>Exchanges:</b> <code>NSE</code> (stocks), <code>NFO</code> (NSE futures &amp; options), <code>MCX</code> (commodities), <code>BSE</code> (index charts only).</li>
+</ul>
+
+<h2 id="register">Register an app</h2>
+<ol>
+  <li>Open the app → <b>Profile</b> → <b>API apps</b>.</li>
+  <li>Enter an app name, pick a permission and (optionally) a single portfolio, then tap <b>Register app &amp; create key</b>.</li>
+  <li>Copy the key (<code>sahi_…</code>). <b>It is shown only once</b>: only a hash is stored. If you lose it, revoke it and register again.</li>
+</ol>
+<table>
+  <tr><th>Permission</th><th>Can do</th></tr>
+  <tr><td><code>trade</code></td><td>Everything below: market data plus placing, cancelling and exiting orders and setting stop-loss / target.</td></tr>
+  <tr><td><code>read</code></td><td>Market data, and reading accounts, orders, positions and trades. It can also call the calculators <code>/orders/preview</code>, <code>/basket/margin</code> and <code>/derivatives/analyze</code>. It cannot place, cancel or exit.</td></tr>
+</table>
+<p><b>A key can never:</b> manage API keys, change your password or sign out, add or withdraw virtual funds, create portfolios, change risk / order settings, or use the admin or developer consoles. Up to 10 keys per user. Revoking a key takes effect immediately, and also closes its WebSocket within 30 seconds.</p>
+
+<h2 id="auth">Authentication</h2>
+<p>Send the key in the <code>X-API-Key</code> header on every request:</p>
+<pre><code>curl -H "X-API-Key: sahi_XXXXXXXX" http://65.2.73.71/api/auth/me</code></pre>
+<p><code>Authorization: Bearer sahi_…</code> is accepted too.</p>
+<div class="note warn"><b>Keep the key secret.</b> It acts as you. Store it in an environment variable or a git-ignored file, never in code you share. The server currently uses plain <code>http://</code>, so run algos from trusted networks (home or your own server) until HTTPS is set up.</div>
+
+<h2 id="errors">Errors &amp; limits</h2>
+<p>Errors return a JSON body <code>{"detail": "message"}</code>; validation errors return <code>detail</code> as a list.</p>
+<table>
+  <tr><th>Status</th><th>Meaning</th></tr>
+  <tr><td>400</td><td>The order or request was refused (for example trigger on the wrong side of the price, or exit quantity too big). The message says why.</td></tr>
+  <tr><td>401</td><td>Missing, wrong or revoked key.</td></tr>
+  <tr><td>403</td><td>The key may not do this (read-only key, blocked endpoint, or a portfolio the key is not tied to).</td></tr>
+  <tr><td>404</td><td>Unknown instrument, order, position or account.</td></tr>
+  <tr><td>422</td><td>The request body or parameters are invalid.</td></tr>
+  <tr><td>429</td><td>Rate limit: <b>10 requests/second per key</b> (bursts up to 30). Wait and retry.</td></tr>
+  <tr><td>503</td><td>No market price available right now (feed down or market data unavailable). Retry shortly.</td></tr>
+</table>
+<p>Behind the API, SAHI's own market data is rate-limited (quotes 1/s, candles and option chain 2/s), so prices are cached for a few seconds. For live prices, use the <a href="#ws">WebSocket</a> instead of polling quotes.</p>
+
+<h2 id="search">Market data</h2>
+<div class="ep"><span class="m GET">GET</span><span class="path">/instruments/search?q=RELI&amp;limit=10</span></div>
+<p>Find stocks, indices (NIFTY, BANKNIFTY…) and MCX commodities by symbol or name.</p>
+<pre><code>[{"id": 2885, "symbol": "RELIANCE", "name": "Reliance Industries Ltd", "exchange": "NSE", "instrument_type": "EQ"}, …]</code></pre>
+
+<div class="ep" id="quote"><span class="m GET">GET</span><span class="path">/market/quote/{symbol}?exchange=NSE</span></div>
+<p>Current quote of an NSE stock.</p>
+<pre><code>{"symbol": "RELIANCE", "exchange": "NSE", "token": "2885", "instrument_id": 123, "name": "Reliance Industries Ltd",
+ "ltp": "1394.50", "prev_close": "1380.10", "change": "14.40", "pct": "1.04", "volume": 5123456, …}</code></pre>
+<p>The <code>token</code> is the instrument's id for <a href="#ticks">ticks</a> and the <a href="#ws">WebSocket</a> (<code>NSE:2885</code>).</p>
+
+<div class="ep" id="candles"><span class="m GET">GET</span><span class="path">/market/candles?symbol=RELIANCE&amp;timeframe=5m&amp;exchange=NSE</span></div>
+<p>OHLCV candles. <code>timeframe</code>: <code>1m 3m 5m 15m 30m 1h 1d</code>, or any <code>Nm</code> up to <code>375m</code>. <code>symbol</code> can be a stock, a futures / options contract symbol (with <code>exchange=NFO</code> or <code>MCX</code>), or an index (<code>NIFTY50</code>, <code>BANKNIFTY</code>…).</p>
+<pre><code>{"symbol": "RELIANCE", "exchange": "NSE", "token": "2885", "timeframe": "5m",
+ "candles": [{"start": "2026-12-21T09:15:00+05:30", "open": 1390.0, "high": 1396.2, "low": 1388.5, "close": 1394.5, "volume": 182345, …}, …]}</code></pre>
+
+<div class="ep" id="ticks"><span class="m GET">GET</span><span class="path">/market/ticks?s=NSE:2885,NFO:43651</span></div>
+<p>Latest live price of up to 60 <code>EXCHANGE:TOKEN</code> keys, from memory (no broker call). Asking keeps them subscribed for a few minutes. <code>state</code> is <code>live</code>, <code>stale</code> or <code>closed</code>.</p>
+<pre><code>{"ticks": {"NSE:2885": {"ltp": 1394.5, "age": 0.4, "ts": 1797831000000, "state": "live"}},
+ "feed": {"state": "connected", "last_tick_age_s": 0.4}, "as_of": "2026-12-21T10:30:00+05:30"}</code></pre>
+
+<div class="ep" id="status"><span class="m GET">GET</span><span class="path">/market/status</span></div>
+<p>Whether NSE / MCX are open now, and the next open and close.</p>
+
+<h2 id="expiries">F&amp;O</h2>
+<div class="ep"><span class="m GET">GET</span><span class="path">/derivatives/{underlying}/expiries</span><span class="tag">e.g. NIFTY, BANKNIFTY, RELIANCE, CRUDEOIL</span></div>
+<p>Spot price, lot size, futures (with live quote and OI) and the option expiries.</p>
+<pre><code>{"underlying": "NIFTY", "is_index": true, "spot": "24350.10", "lot_size": 75,
+ "futures": [{"symbol": "NIFTY30DEC26FUT", "exchange": "NFO", "token": "…", "expiry": "2026-12-30", "ltp": "24410.00", "oi": 1234567, …}],
+ "option_expiries": ["2026-12-23", "2026-12-30", …]}</code></pre>
+
+<div class="ep" id="chain"><span class="m GET">GET</span><span class="path">/derivatives/{underlying}/chain?expiry=2026-12-23&amp;window=10</span></div>
+<p>The option chain of one expiry, from SAHI's live option chain. <code>window</code> = strikes on each side of ATM (omit for every strike).</p>
+<pre><code>{"underlying": "NIFTY", "expiry": "2026-12-23", "spot": "24350.10", "atm_strike": "24350", "lot_size": 75,
+ "rows": [{"strike": "24350",
+           "ce": {"symbol": "NIFTY23DEC2624350CE", "exchange": "NFO", "token": "…", "lot_size": 75, "ltp": "112.40", "pct": "-8.10",
+                  "prev_close": "122.30", "change": "-9.90", "oi": 4512300, "oi_pct": "12.50", "volume": 9876543, "iv": 11.8},
+           "pe": {…}}, …]}</code></pre>
+<p>Place an option order with its <code>symbol</code> and <code>"exchange": "NFO"</code> (see below). Quantity must be a multiple of <code>lot_size</code>.</p>
+
+<h2 id="accounts">Trading</h2>
+<div class="ep"><span class="m GET">GET</span><span class="path">/accounts</span></div>
+<p>Your virtual portfolios with balance. Use an <code>id</code> as <code>{account_id}</code> below. A key tied to one portfolio sees only that one.</p>
+<pre><code>[{"id": 1, "name": "Main Portfolio", "initial_capital": "1000000.00", "balance": "987654.32"}]</code></pre>
+
+<div class="ep" id="place"><span class="m POST">POST</span><span class="path">/accounts/{account_id}/orders</span><span class="tag">trade keys</span></div>
+<table>
+  <tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+  <tr><td><code>symbol</code></td><td>string</td><td>Required. <code>RELIANCE</code>, or a contract like <code>NIFTY23DEC2624350CE</code>.</td></tr>
+  <tr><td><code>exchange</code></td><td>string</td><td><code>NSE</code> (default), <code>NFO</code>, <code>MCX</code>.</td></tr>
+  <tr><td><code>side</code></td><td>string</td><td>Required. <code>BUY</code> or <code>SELL</code>.</td></tr>
+  <tr><td><code>order_type</code></td><td>string</td><td><code>MARKET</code> (default), <code>LIMIT</code>, <code>SL</code> (stop-limit), <code>SL-M</code> (stop-market), <code>AUTO</code> (enter when price touches <code>limit_price</code>; becomes LIMIT or SL-M; needs <code>stop_loss</code>).</td></tr>
+  <tr><td><code>quantity</code></td><td>int</td><td>Shares, or units for F&amp;O (a multiple of the lot size).</td></tr>
+  <tr><td><code>product</code></td><td>string</td><td><code>INTRADAY</code> (default, squared off near the close), <code>DELIVERY</code>, <code>SWING</code>, <code>NRML</code> (F&amp;O carry).</td></tr>
+  <tr><td><code>limit_price</code></td><td>number</td><td>For LIMIT and SL.</td></tr>
+  <tr><td><code>trigger_price</code></td><td>number</td><td>For SL and SL-M. A BUY trigger must be above the current price, a SELL trigger below it.</td></tr>
+  <tr><td><code>stop_loss</code>, <code>target</code></td><td>number</td><td>Optional exits attached to the position once it fills. The engine closes the position when the price reaches them.</td></tr>
+  <tr><td><code>validity</code></td><td>string</td><td><code>DAY</code> (default) or <code>GTT</code> (stays until filled or cancelled).</td></tr>
+  <tr><td><code>idempotency_key</code></td><td>string</td><td>Recommended for algos: up to 64 characters. Sending the same key again returns the first order instead of placing a second one, so retries are safe.</td></tr>
+</table>
+<pre><code>curl -X POST http://65.2.73.71/api/accounts/1/orders -H "X-API-Key: $SAHI_API_KEY" -H "Content-Type: application/json" \
+  -d '{"symbol":"RELIANCE","side":"BUY","order_type":"LIMIT","limit_price":1390,"quantity":10,
+       "stop_loss":1375,"target":1420,"idempotency_key":"orb-2026-12-21-RELIANCE"}'</code></pre>
+<p>Returns the order (status <code>201</code>). A refused order still returns <code>201</code> with <code>"status": "REJECTED"</code> and a <code>reject_reason</code>: always check <code>status</code>.</p>
+<pre><code>{"id": 42, "symbol": "RELIANCE", "exchange": "NSE", "side": "BUY", "order_type": "LIMIT", "product": "INTRADAY", "quantity": 10,
+ "filled_quantity": 0, "remaining_quantity": 10, "limit_price": "1390.00", "trigger_price": null, "stop_loss": "1375.00", "target": "1420.00",
+ "status": "OPEN", "exec_price": null, "reject_reason": null, "cancellable": true, "created_at": "2026-12-21T04:05:00Z", …}</code></pre>
+<table>
+  <tr><th>Status</th><th>Meaning</th></tr>
+  <tr><td><code>PENDING</code></td><td>Waiting for a fresh price, or queued while the market is closed (after-market order).</td></tr>
+  <tr><td><code>OPEN</code></td><td>A working limit order (or a triggered stop order).</td></tr>
+  <tr><td><code>TRIGGER_PENDING</code></td><td>Stop order waiting for its trigger.</td></tr>
+  <tr><td><code>PARTIALLY_FILLED</code></td><td>Part filled, the rest working.</td></tr>
+  <tr><td><code>FILLED</code></td><td>Done: <code>exec_price</code> is the average fill price.</td></tr>
+  <tr><td><code>REJECTED</code>, <code>CANCELLED</code>, <code>EXPIRED</code></td><td>Final. <code>reject_reason</code> says why.</td></tr>
+</table>
+<p>Fills use live prices, market depth and the account's slippage setting, with real NSE charges. While the market is closed, a <code>DAY</code> order is rejected or queued depending on your order setting in the app.</p>
+
+<div class="ep" id="preview"><span class="m POST">POST</span><span class="path">/accounts/{account_id}/orders/preview</span><span class="tag">read &amp; trade keys</span></div>
+<p>Same body as placing an order. Nothing is placed: it returns the margin / charges needed, a suggested quantity from your risk setting, and any <code>errors</code> / <code>warnings</code>.</p>
+
+<div class="ep" id="orders"><span class="m GET">GET</span><span class="path">/accounts/{account_id}/orders?status=working</span></div>
+<p><code>status</code>: <code>all</code> (default), <code>working</code>, <code>open</code>, <code>pending</code>, <code>executed</code>, <code>rejected</code>, <code>cancelled</code>. Newest first, at most 500.</p>
+<div class="ep"><span class="m GET">GET</span><span class="path">/accounts/{account_id}/orders/{order_id}</span></div>
+<p>One order with its <code>fills</code> (time, quantity, price, charges) and <code>history</code>.</p>
+
+<div class="ep" id="cancel"><span class="m POST">POST</span><span class="path">/accounts/{account_id}/orders/{order_id}/cancel</span><span class="tag">trade keys</span></div>
+<p>Cancels a working order (filled quantity stays filled). <code>400</code> if it is no longer working.</p>
+
+<div class="ep" id="positions"><span class="m GET">GET</span><span class="path">/accounts/{account_id}/positions</span></div>
+<pre><code>[{"id": 7, "symbol": "RELIANCE", "exchange": "NSE", "token": "2885", "side": "BUY", "product": "INTRADAY", "quantity": 10,
+  "avg_price": "1390.00", "current_price": "1394.50", "unrealized_pnl": "45.00", "pnl_pct": "0.32",
+  "stop_loss": "1375.00", "target": "1420.00", "lot_size": 1, "expiry": null, …}]</code></pre>
+
+<div class="ep" id="exit"><span class="m POST">POST</span><span class="path">/accounts/{account_id}/positions/{position_id}/exit</span><span class="tag">trade keys</span></div>
+<p>Body <code>{"quantity": 5, "idempotency_key": "…"}</code>. Both are optional; without a quantity the whole position exits. Places a MARKET order on the opposite side and returns <code>{"order": …, "trade": …}</code>.</p>
+
+<div class="ep" id="modify"><span class="m PATCH">PATCH</span><span class="path">/accounts/{account_id}/positions/{position_id}</span><span class="tag">trade keys</span></div>
+<p>Set or trail the stop-loss / target: <code>{"stop_loss": 1385, "target": 1430}</code>; remove them with <code>{"clear_stop_loss": true}</code> or <code>{"clear_target": true}</code>.</p>
+
+<div class="ep" id="trades"><span class="m GET">GET</span><span class="path">/accounts/{account_id}/trades</span></div>
+<p>Closed trades (newest first): entry / exit price, gross P&amp;L, charges, net P&amp;L and <code>exit_reason</code> (<code>MANUAL</code>, <code>STOP_LOSS</code>, <code>TARGET</code>, <code>EOD</code>, <code>EXPIRY</code>…).</p>
+<div class="ep"><span class="m GET">GET</span><span class="path">/accounts/{account_id}/ledger</span></div>
+<p>Every money movement on the portfolio (fills, exits, charges), with the balance after each.</p>
+
+<h2 id="ws">WebSocket: live prices &amp; order events</h2>
+<div class="ep"><span class="m WS">WS</span><span class="path">ws://65.2.73.71/ws/ticks</span></div>
+<p>Authenticate with the <code>X-API-Key</code> header (preferred) or <code>?api_key=sahi_…</code>. Then send:</p>
+<pre><code>{"op": "subscribe",   "symbols": ["NSE:2885", "NFO:43651"]}     // up to 80 per connection; keys from quote / chain "token"
+{"op": "unsubscribe", "symbols": ["NFO:43651"]}</code></pre>
+<p>You receive:</p>
+<pre><code>{"type": "feed", "state": "connected", "last_tick_age_s": 0.3}                         // feed health, on connect and when it changes
+{"type": "tick", "k": "NSE:2885", "ltp": 1394.5, "ts": 1797831000000, "state": "live"}   // at most ~4 per symbol per second
+{"type": "orders_changed", "events": ["order 42 FILLED"]}                              // a fill / stop / target touched your orders</code></pre>
+<p>On <code>orders_changed</code>, fetch <code>/orders</code> or <code>/positions</code> again. The socket closes with code <code>4401</code> when the key is invalid or revoked. Reconnect with a backoff (1s, 2s, 5s…) if it drops.</p>
+
+<h2 id="python">Example: a small Python algo</h2>
+<p>Needs <code>pip install requests websockets</code>. Set <code>SAHI_API_KEY</code> in your environment.</p>
+<pre><code>import asyncio, json, os, time
+import requests, websockets
+
+BASE = "http://65.2.73.71"
+KEY = os.environ["SAHI_API_KEY"]
+H = {"X-API-Key": KEY}
+
+def api(method, path, **kw):
+    r = requests.request(method, BASE + "/api" + path, headers=H, timeout=15, **kw)
+    if r.status_code == 429:                       # rate limited: wait and retry once
+        time.sleep(1); r = requests.request(method, BASE + "/api" + path, headers=H, timeout=15, **kw)
+    if r.status_code &gt;= 400:
+        raise RuntimeError(f"{r.status_code}: {r.json().get('detail')}")
+    return r.json()
+
+account = api("GET", "/accounts")[0]["id"]
+q = api("GET", "/market/quote/RELIANCE")
+print("RELIANCE", q["ltp"])
+
+candles = api("GET", "/market/candles", params={"symbol": "RELIANCE", "timeframe": "5m"})["candles"]
+closes = [c["close"] for c in candles[-20:]]
+if closes and closes[-1] &gt; sum(closes) / len(closes):          # toy rule: price above its 20-bar average
+    ltp = float(q["ltp"])
+    order = api("POST", f"/accounts/{account}/orders", json={
+        "symbol": "RELIANCE", "side": "BUY", "order_type": "MARKET", "quantity": 1,
+        "stop_loss": round(ltp * 0.99, 1), "target": round(ltp * 1.02, 1),
+        "idempotency_key": f"sma-RELIANCE-{time.strftime('%Y%m%d')}"})
+    print("order", order["id"], order["status"], order.get("reject_reason"))
+
+async def stream():
+    async with websockets.connect(BASE.replace("http", "ws") + "/ws/ticks", additional_headers=H) as ws:
+        await ws.send(json.dumps({"op": "subscribe", "symbols": [f"NSE:{q['token']}"]}))
+        async for raw in ws:
+            m = json.loads(raw)
+            if m["type"] == "tick":
+                print(m["k"], m["ltp"])
+            elif m["type"] == "orders_changed":
+                print("positions:", api("GET", f"/accounts/{account}/positions"))
+
+asyncio.run(stream())</code></pre>
+<p class="sub">A fuller client (with reconnect) is in the repository at <code>docs/examples/sahi_algo.py</code>.</p>
+</main>
+</div>
+</body>
+</html>

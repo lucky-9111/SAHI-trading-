@@ -11,7 +11,7 @@ from sqlalchemy import text
 import os
 import threading
 
-from app.api import accounts, admin, auth, basket, commodities, dashboard, derivatives, dev, instruments, market, notifications, option_analytics, trading, watchlists
+from app.api import accounts, admin, apikeys, auth, basket, commodities, dashboard, derivatives, dev, instruments, market, notifications, option_analytics, trading, watchlists
 from app.live import runtime, ws as live_ws
 from app.core.config import get_settings
 from app.database.session import Base, engine, ensure_columns
@@ -110,7 +110,7 @@ async def _measure(request, call_next):
 
 for r in (auth.router, accounts.router, dashboard.router, instruments.router, market.router, commodities.router, trading.router,
           trading.strategies_router, basket.router, watchlists.router,
-          derivatives.router, option_analytics.router, notifications.router, admin.router, admin.public_router, dev.router):
+          derivatives.router, option_analytics.router, notifications.router, apikeys.router, admin.router, admin.public_router, dev.router):
     app.include_router(r)
 
 

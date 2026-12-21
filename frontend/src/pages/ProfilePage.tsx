@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronRight, FileText, History, IndianRupee, KeyRound, LogOut, Moon, Settings, Shield, ShieldCheck, Target, Users, Wallet, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChevronRight, Code2, FileText, History, IndianRupee, KeyRound, LogOut, Moon, Settings, Shield, ShieldCheck, Target, Users, Wallet, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api } from "../services/api";
 import { Link } from "react-router-dom";
@@ -108,6 +108,10 @@ export default function ProfilePage() {
           <Item to="/funds" Icon={Wallet} title="Funds ledger" sub="Deposits, withdrawals, every fill" />
           <Item to="/trade-book" Icon={FileText} title="Statements" sub="Trade history with charges and net P&L" />
         </Group>
+        {!user?.read_only && (
+          <Group>
+            <Item to="/api-keys" Icon={Code2} title="API apps" sub="Register an app and get an API key for your algo" />
+          </Group>)}
         {(user?.role === "admin" || user?.role === "developer") && !user.read_only && (
           <Group>
             <Item to="/admin" Icon={Users} title="Admin console" sub="Users, audit log, announcements, market calendar" />

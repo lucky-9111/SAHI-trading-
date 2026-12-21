@@ -6,6 +6,7 @@ import { AppMark, HomeIcon, OrdersIcon, PortfolioIcon, TradeIcon, WatchIcon } fr
 import { NotificationBell, NotificationCenter } from "../components/Notifications";
 import SearchOverlay, { openSearch } from "../components/search";
 import { useAutoUpdate } from "../hooks/useAutoUpdate";
+import WhatsNew from "../components/WhatsNew";
 import { useAuth } from "../contexts/AuthContext";
 import { inr } from "../utils/format";
 import { useFeedState } from "../utils/liveSocket";
@@ -160,6 +161,7 @@ export default function AppLayout() {
       {!immersive && <BottomNav />}
       <SearchOverlay />
       <NotificationCenter />
+      {!updating && <WhatsNew />}
       {updating && (
         <div role="status" className="fixed left-1/2 -translate-x-1/2 bottom-[calc(80px+env(safe-area-inset-bottom))] lg:bottom-6 z-[60] rounded-full bg-[#1d4ed8] text-white text-[13px] font-semibold px-[18px] py-2.5 shadow-lg">
           Updating to the new version…

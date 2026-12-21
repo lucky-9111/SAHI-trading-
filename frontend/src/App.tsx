@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./contexts/AuthContext";
 import AppLayout from "./layouts/AppLayout";
+import ApiKeysPage from "./pages/ApiKeysPage";
 import ComingSoonPage from "./pages/ComingSoonPage";
 import FundsPage from "./pages/FundsPage";
 import HomePage from "./pages/HomePage";
@@ -37,6 +38,7 @@ export default function App() {
         <Route path="/funds" element={<FundsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/api-keys" element={<ApiKeysPage />} />
         {["/analytics", "/journal", "/reports", "/scanner-import"].map((p) => <Route key={p} path={p} element={<ComingSoonPage />} />)}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

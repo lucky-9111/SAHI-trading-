@@ -19,7 +19,8 @@ def _out(db: Session, a: TradingAccount) -> AccountOut:
 @router.get("", response_model=list[AccountOut])
 def list_accounts(user: User = Depends(current_user), db: Session = Depends(get_db)):
     rows = db.scalars(select(TradingAccount).where(TradingAccount.user_id == user.id, TradingAccount.is_active)).all()
-    return [_out(db, a) for a in rows]
+    locked = getattr(user, "_api_account_id", None)        # an API key tied to one account sees only that one
+    return [_out(db, a) for a in rows if locked is None or a.id == locked]
 
 
 @router.post("", response_model=AccountOut, status_code=201)
