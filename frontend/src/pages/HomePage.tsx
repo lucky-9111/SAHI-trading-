@@ -1,5 +1,5 @@
-import { ArrowDownRight, ArrowUpRight, ChevronRight, IndianRupee, Minus, Search, Settings, User } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowDownRight, ArrowUpRight, IndianRupee, Minus, Search, Settings, User } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import AreaChart from "../charts/AreaChart";
 import { ChartArt } from "../components/art";
@@ -10,10 +10,8 @@ import { openSearch } from "../components/search";
 import { Chip, EmptyState, Flash, Segmented, Skeleton, Tabs, ViewAll } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../services/api";
-import type { Dashboard } from "../types";
-import { inr, pnlClass, price } from "../utils/format";
-import { keyOfPosition, liveKpis, type LiveKpis } from "../utils/liveKpi";
-import { useLiveLtps, useLiveRows, useLiveTick, useOrdersChanged } from "../utils/liveSocket";
+import { pnlClass, price } from "../utils/format";
+import { useLiveRows, useLiveTick } from "../utils/liveSocket";
 import { displayName, readRecent } from "../utils/names";
 import { usePolled } from "../utils/usePolled";
 
@@ -31,13 +29,15 @@ function MobileHeader() {
   // measured from the SAHI app at 2x: 40 px logo tile, 39 px search pill (180 px on a 360 px phone), 40 px round buttons;
   // gaps 12 / 12 / 8, 16 px left and 12 px right, 15 px from the top
   return (
-    <div className="lg:hidden flex items-center pl-4 pr-3 pt-[15px] pb-[10px]">
-      <Link to="/" aria-label="Home" className="press shrink-0"><div className="h-[39px] w-[40px] rounded-[12px] border border-[#e3e3e3] dark:border-[#f0f0f0] dark:bg-[#f0f0f0] grid place-items-center"><BrandMark /></div></Link>
-      <button onClick={() => openSearch()} className="ml-3 flex-1 min-w-0 h-[39px] rounded-full border border-[#e3e3e3] dark:border-[#2e2e2e] flex items-center gap-[7.5px] pl-[13px] pr-3 text-[14.25px] text-[#4f4f4f] dark:text-[#bdbdbd] press">
-        <Search size={15.5} strokeWidth={2} className="text-ink shrink-0" /><span className="truncate">Search SAHI</span>
-      </button>
-      <Link to="/funds" aria-label="Funds" className="ml-3 h-[39px] w-[40px] shrink-0 grid place-items-center rounded-full border border-[#e3e3e3] dark:border-[#2e2e2e] press"><IndianRupee size={18} strokeWidth={1.5} /></Link>
-      <Link to="/profile" aria-label="Profile" className="ml-2 h-[39px] w-[40px] shrink-0 grid place-items-center rounded-full border border-[#e3e3e3] dark:border-[#2e2e2e] press"><User size={17} strokeWidth={1.5} /></Link>
+    <div className="lg:hidden bg-gradient-to-br from-[#7a2240] via-[#5c1730] to-[#3d0f20] pt-safe rounded-b-[22px] shadow-[0_8px_22px_-10px_rgba(61,15,32,0.65)]">
+      <div className="flex items-center pl-4 pr-3 pt-[19px] pb-[18px]">
+        <Link to="/" aria-label="Home" className="press shrink-0"><div className="h-[46px] w-[47px] rounded-[13px] bg-white grid place-items-center"><BrandMark /></div></Link>
+        <button onClick={() => openSearch()} className="ml-3 flex-1 min-w-0 h-[46px] rounded-full bg-white/15 border border-white/25 flex items-center gap-[8px] pl-[15px] pr-3 text-[15.5px] text-white/80 press">
+          <Search size={18} strokeWidth={2} className="text-white/90 shrink-0" /><span className="truncate">Search</span>
+        </button>
+        <Link to="/funds" aria-label="Funds" className="ml-3 h-[46px] w-[47px] shrink-0 grid place-items-center rounded-full bg-white/12 border border-white/20 text-white press"><IndianRupee size={21} strokeWidth={1.5} /></Link>
+        <Link to="/profile" aria-label="Profile" className="ml-2 h-[46px] w-[47px] shrink-0 grid place-items-center rounded-full bg-white/12 border border-white/20 text-white press"><User size={20} strokeWidth={1.5} /></Link>
+      </div>
     </div>
   );
 }
@@ -48,22 +48,6 @@ function BrandMark() {
     <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="#c2177a" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M2.5 17.5 9 11l4 3.6 8.2-8.4" /><path d="M15.4 5.8h5.9v5.9" />
     </svg>
-  );
-}
-
-/* ---------------------------------------------------------------- portfolio strip (live KPIs) */
-function PortfolioStrip({ dash, kpi }: { dash: Dashboard; kpi: LiveKpis }) {
-  return (
-    <Link to="/positions" className="mx-4 lg:mx-0 mt-5 card flex items-center gap-4 px-5 py-4 press hover:border-[#cfcfcf] dark:hover:border-[#4a4a4a]">
-      <div className="flex-1 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
-        <div><div className="text-[12px] lg:text-[13px] text-muted">Virtual capital</div><div className="text-[16px] lg:text-[17px] font-medium"><Flash value={kpi.totalCapital}>{inr(kpi.totalCapital)}</Flash></div></div>
-        <div><div className="text-[12px] lg:text-[13px] text-muted">Total P&amp;L{kpi.allLive && dash.open_positions.length ? <span className="ml-1 text-up">●</span> : null}</div>
-          <div className={`text-[16px] lg:text-[17px] font-medium ${pnlClass(kpi.total)}`}><Flash value={kpi.total}>{inr(kpi.total, true)}</Flash></div></div>
-        <div className="hidden sm:block"><div className="text-[12px] lg:text-[13px] text-muted">Available</div><div className="text-[16px] lg:text-[17px] font-medium">{inr(kpi.available)}</div></div>
-        <div className="hidden sm:block"><div className="text-[12px] lg:text-[13px] text-muted">Invested</div><div className="text-[16px] lg:text-[17px] font-medium">{inr(kpi.invested)}</div></div>
-      </div>
-      <ChevronRight size={20} className="text-muted" />
-    </Link>
   );
 }
 
@@ -132,7 +116,7 @@ function RecentlyViewed() {
 }
 
 /* ---------------------------------------------------------------- Stocks tab */
-function StocksTab({ dash, kpi }: { dash: Dashboard | null; kpi: LiveKpis | null }) {
+function StocksTab() {
   const { indices, error, loaded } = useIndices();
   const popular = usePolled<{ items: QuoteRow[] }>("/api/market/lists/popular", 15000);
   const live = useLiveRows(popular.data?.items ?? []);
@@ -147,7 +131,6 @@ function StocksTab({ dash, kpi }: { dash: Dashboard | null; kpi: LiveKpis | null
   }
   return (
     <div>
-      {dash && kpi && <PortfolioStrip dash={dash} kpi={kpi} />}
       <section className="pt-7 pb-8">
         <h2 className="h2 px-4 lg:px-0 mb-4">Indices</h2>
         <IndicesRow indices={indices} error={error} loaded={loaded} linkToTrade />
@@ -295,21 +278,9 @@ function EtfsTab() {
 
 /* ---------------------------------------------------------------- page */
 export default function HomePage() {
-  const { accountId, accounts } = useAuth();
+  const { accounts } = useAuth();
   const [tab, setTabState] = useState<Tab>(() => { try { return (localStorage.getItem(TAB_KEY) as Tab) || "stocks"; } catch { return "stocks"; } });
   const setTab = (t: Tab) => { setTabState(t); try { localStorage.setItem(TAB_KEY, t); } catch { /* ignore */ } };
-  const [dash, setDash] = useState<Dashboard | null>(null);
-
-  const load = useCallback(() => {
-    if (!accountId) return;
-    api<Dashboard>(`/api/accounts/${accountId}/dashboard`).then(setDash).catch(() => {});
-  }, [accountId]);
-  useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
-  useOrdersChanged(load);
-  const posKeys = useMemo(() => (dash?.open_positions ?? []).map(keyOfPosition).filter(Boolean), [dash]);
-  const ltps = useLiveLtps(posKeys);
-  const kpi = dash ? liveKpis(dash, ltps) : null;
-
   if (accounts.length === 0) {
     return (
       <div className="px-4 lg:px-0 py-6 space-y-4">
@@ -330,7 +301,7 @@ export default function HomePage() {
               right={<Link to="/settings" aria-label="Settings" className="shrink-0 self-center ml-1 h-[38px] w-[46px] grid place-items-center rounded-l-full bg-panel2 lg:hidden press shadow-[-12px_0_12px_#fff] dark:shadow-[-12px_0_12px_#171717]"><Settings size={24} strokeWidth={1.6} /></Link>} />
       </div>
       <div key={tab} className="animate-fade">
-        {tab === "stocks" && <StocksTab dash={dash} kpi={kpi} />}
+        {tab === "stocks" && <StocksTab />}
         {tab === "fno" && <FnoTab />}
         {tab === "commodities" && <CommoditiesTab />}
         {tab === "ipo" && <IpoTab />}

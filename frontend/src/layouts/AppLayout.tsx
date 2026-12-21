@@ -5,6 +5,7 @@ import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-route
 import { AppMark, HomeIcon, OrdersIcon, PortfolioIcon, TradeIcon, WatchIcon } from "../components/art";
 import { NotificationBell, NotificationCenter } from "../components/Notifications";
 import SearchOverlay, { openSearch } from "../components/search";
+import { useAutoUpdate } from "../hooks/useAutoUpdate";
 import { useAuth } from "../contexts/AuthContext";
 import { inr } from "../utils/format";
 import { useFeedState } from "../utils/liveSocket";
@@ -141,34 +142,8 @@ function TopBanners() {
   );
 }
 
-/** Auto-update: when a new version is deployed, reload on the next time the app comes to the foreground
- *  (e.g. switching back to it on an iPad) so the user never has to hard-refresh. Checks the served
- *  index.html for a different main-bundle hash; reloads only while becoming visible, never mid-action. */
-function useAutoReloadOnNewVersion() {
-  useEffect(() => {
-    const current = document.querySelector('script[src*="/assets/index-"]')?.getAttribute("src")?.match(/index-[\w-]+\.js/)?.[0];
-    if (!current) return;
-    let busy = false;
-    const newVersionLive = async (): Promise<boolean> => {
-      try {
-        const html = await fetch(`/index.html?_=${Date.now()}`, { cache: "no-store" }).then((r) => (r.ok ? r.text() : ""));
-        const m = html.match(/index-[\w-]+\.js/);
-        return !!m && m[0] !== current;
-      } catch { return false; }
-    };
-    const onVisible = async () => {
-      if (document.visibilityState !== "visible" || busy) return;
-      busy = true;
-      try { if (await newVersionLive()) location.reload(); } finally { busy = false; }
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", onVisible);
-    return () => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible); };
-  }, []);
-}
-
 export default function AppLayout() {
-  useAutoReloadOnNewVersion();
+  const updating = useAutoUpdate();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   // like the reference app: the stock page and the profile page cover the bottom bar
@@ -185,6 +160,11 @@ export default function AppLayout() {
       {!immersive && <BottomNav />}
       <SearchOverlay />
       <NotificationCenter />
+      {updating && (
+        <div role="status" className="fixed left-1/2 -translate-x-1/2 bottom-[calc(80px+env(safe-area-inset-bottom))] lg:bottom-6 z-[60] rounded-full bg-[#1d4ed8] text-white text-[13px] font-semibold px-[18px] py-2.5 shadow-lg">
+          Updating to the new version…
+        </div>
+      )}
     </div>
   );
 }

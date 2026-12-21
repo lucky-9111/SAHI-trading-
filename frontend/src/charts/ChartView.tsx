@@ -270,7 +270,7 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
       <Sheet open={sheet === "indicators"} onClose={() => setSheet(null)} label="Indicators">
         <div className="px-5 lg:px-6 pb-[calc(16px+env(safe-area-inset-bottom))]">
           <SheetTitle>Indicators</SheetTitle>
-          <SwitchRow label="RSI Divergence Indicator" sub="RSI 14 in a pane under the chart, with divergence lines" on={prefs.rsi} onChange={(v) => set({ rsi: v })} />
+          <SwitchRow label="RSI" sub="RSI 14 in a pane under the chart — 60 strong / 40 weak, with divergence lines" on={prefs.rsi} onChange={(v) => set({ rsi: v })} />
           <SwitchRow label="Moving average" sub="Simple MA 20 of closes" on={prefs.ma} onChange={(v) => set({ ma: v })} />
           <SwitchRow label="Bollinger bands" sub="20, 2" on={prefs.bb} onChange={(v) => set({ bb: v })} />
         </div>

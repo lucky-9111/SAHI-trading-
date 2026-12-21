@@ -1,7 +1,7 @@
 /** Options Scalper: the underlying and one option (or a call and a put) charted one above the other, with quick Buy / Sell,
  *  a timer to the close, today's P&L, and sheets for positions, orders, funds, super alerts, top options and scalper settings. */
 import {
-  ChevronRight, ChevronsUpDown, ChevronDown, CirclePlay, CircleHelp, EllipsisVertical, Link2, ListFilter, Minus, Plus, Presentation,
+  AlarmClock, ChevronRight, ChevronsUpDown, ChevronDown, CirclePlay, CircleHelp, EllipsisVertical, Link2, ListFilter, Minus, Plus, Presentation,
   RefreshCcw, Rows2, SlidersHorizontal, Trash2, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -162,6 +162,9 @@ export default function ScalperPage() {
   const [toast, setToast] = useState("");
   const say = (t: string) => { setToast(t); window.setTimeout(() => setToast(""), 3200); };
   const [busy, setBusy] = useState(false);
+  const [scalpMode, setScalpMode] = useState<"market" | "limit">("market");
+  const [limitPx, setLimitPx] = useState("");
+  const [margins, setMargins] = useState<{ buy: number | null; sell: number | null }>({ buy: null, sell: null });
   const [result, setResult] = useState<{ ok: boolean; title: string; detail: string } | null>(null);
   const resultTimer = useRef<number | undefined>(undefined);
   const showResult = (ok: boolean, title: string, detail: string) => {
@@ -285,6 +288,23 @@ export default function ScalperPage() {
   const legs = useMemo(() => [topLeg, bottomLeg].filter((l): l is ChainLeg => !!l), [topLeg, bottomLeg]);
   const liveLegs = useLiveRows(legs);
   const liveOf = (l: ChainLeg | null) => (l ? liveLegs.find((x) => x.symbol === l.symbol) ?? l : null);
+
+  // live SPAN margin for the scalp leg (Buy and Sell), shown under the order buttons; debounced
+  useEffect(() => {
+    const leg = prefs.layout === "callput" ? null : bottomLeg;
+    if (!accountId || !leg) { setMargins({ buy: null, sell: null }); return; }
+    const qty = lotsBottom * leg.lot_size;
+    let cancel = false;
+    const t = window.setTimeout(() => {
+      const one = (side: "BUY" | "SELL") =>
+        api<{ required_margin: string | null; margin_to_block: string | null }>(`/api/accounts/${accountId}/basket/margin`, {
+          method: "POST",
+          json: { legs: [{ symbol: leg.symbol, exchange: leg.exchange, side, quantity: qty }], product: prefs.product },
+        }).then((r) => { const v = Number(r.margin_to_block ?? r.required_margin); return Number.isFinite(v) ? v : null; }).catch(() => null);
+      Promise.all([one("BUY"), one("SELL")]).then(([buy, sell]) => { if (!cancel) setMargins({ buy, sell }); });
+    }, 400);
+    return () => { cancel = true; window.clearTimeout(t); };
+  }, [accountId, prefs.layout, prefs.product, bottomLeg?.symbol, bottomLeg?.lot_size, lotsBottom]);
 
   const isCommodity = commodityOf(fno);
   const tradeUrl = `/trade?symbol=${encodeURIComponent(symbol)}&exchange=${isCommodity ? fno!.chart_exchange : "NSE"}`;
@@ -485,16 +505,50 @@ export default function ScalperPage() {
       )}
 
       {/* quick trade */}
-      <div className="shrink-0 bg-panel px-3 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom))] grid grid-cols-2 gap-3">
+      <div className="shrink-0 bg-panel px-3 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom))]">
         {prefs.layout === "callput" ? (
-          <>
+          <div className="grid grid-cols-2 gap-3">
             <button disabled={busy || !topLeg} className="btn h-11 text-[15.5px] text-white bg-buy" onClick={() => place(topLeg, "BUY", lotsTop)}>{busy ? "Placing…" : `Buy Call · ${lotsTop}`}</button>
             <button disabled={busy || !bottomLeg} className="btn h-11 text-[15.5px] text-white bg-buy" onClick={() => place(bottomLeg, "BUY", lotsBottom)}>{busy ? "Placing…" : `Buy Put · ${lotsBottom}`}</button>
-          </>
+          </div>
         ) : (
           <>
-            <button disabled={busy || !tradeLeg} className="btn h-11 text-[15.5px] text-white bg-buy" onClick={() => place(tradeLeg, "BUY", lotsBottom)}>{busy ? "Placing…" : `Buy ${kind === "CE" ? "Call" : "Put"} · ${lotsBottom}`}</button>
-            <button disabled={busy || !tradeLeg} className="btn h-11 text-[15.5px] text-white bg-sell" onClick={() => place(tradeLeg, "SELL", lotsBottom)}>{busy ? "Placing…" : `Sell ${kind === "CE" ? "Call" : "Put"} · ${lotsBottom}`}</button>
+            {/* order mode */}
+            <div className="mx-auto mb-2.5 flex w-full max-w-[300px] rounded-full bg-soft p-[3px] text-[12.5px]">
+              <button onClick={() => setScalpMode("market")} className={`h-[30px] flex-1 rounded-full transition-colors ${scalpMode === "market" ? "bg-ink text-white font-medium" : "text-muted"}`}>1-Tap Market</button>
+              <button onClick={() => setScalpMode("limit")} className={`h-[30px] flex-1 rounded-full transition-colors ${scalpMode === "limit" ? "bg-ink text-white font-medium" : "text-muted"}`}>Limit / Trigger</button>
+            </div>
+            {scalpMode === "limit" && (
+              <div className="mb-2.5 flex items-center justify-center gap-2">
+                <span className="text-[13px] text-muted">Price</span>
+                <input inputMode="decimal" value={limitPx} onChange={(e) => setLimitPx(e.target.value.replace(/[^0-9.]/g, ""))}
+                       placeholder={(() => { const v = liveOf(tradeLeg)?.ltp; return v != null ? Number(v).toFixed(2) : "0.00"; })()}
+                       className="h-9 w-28 rounded-lg border border-line bg-panel text-center text-[15px] tabular-nums" />
+                <span className="text-[12px] text-faint">above LTP = trigger, below = limit</span>
+              </div>
+            )}
+            <div className="flex items-stretch gap-2.5">
+              <button disabled={busy || !tradeLeg || (scalpMode === "limit" && !limitPx)}
+                      onClick={() => place(tradeLeg, "BUY", lotsBottom, scalpMode === "limit" && limitPx ? { price: Number(limitPx) } : undefined)}
+                      className="flex flex-1 flex-col items-center justify-center rounded-xl bg-buy py-1.5 text-white press disabled:opacity-50">
+                <span className="text-[15.5px] font-semibold leading-tight">{busy ? "Placing…" : scalpMode === "market" ? "Buy at Mkt" : "Buy"}</span>
+                <span className="text-[11px] font-normal opacity-85 leading-tight">{margins.buy != null ? `Margin ${inr(margins.buy).replace(".00", "")}` : "\u00a0"}</span>
+              </button>
+              <div className="flex w-[104px] shrink-0 flex-col items-center justify-center rounded-xl bg-soft">
+                <div className="flex items-center gap-1.5">
+                  <button aria-label="Fewer lots" onClick={() => setLotsBottom(Math.max(1, lotsBottom - 1))} className="grid h-7 w-7 place-items-center rounded-full bg-panel press"><Minus size={15} /></button>
+                  <span className="w-7 text-center text-[16px] font-semibold tabular-nums">{lotsBottom}</span>
+                  <button aria-label="More lots" onClick={() => setLotsBottom(lotsBottom + 1)} className="grid h-7 w-7 place-items-center rounded-full bg-panel press"><Plus size={15} /></button>
+                </div>
+                <span className="mt-0.5 text-[10.5px] text-muted">{lotsBottom} lot{lotsBottom > 1 ? "s" : ""}{tradeLeg ? ` · ${lotsBottom * tradeLeg.lot_size}` : ""}</span>
+              </div>
+              <button disabled={busy || !tradeLeg || (scalpMode === "limit" && !limitPx)}
+                      onClick={() => place(tradeLeg, "SELL", lotsBottom, scalpMode === "limit" && limitPx ? { price: Number(limitPx) } : undefined)}
+                      className="flex flex-1 flex-col items-center justify-center rounded-xl bg-sell py-1.5 text-white press disabled:opacity-50">
+                <span className="text-[15.5px] font-semibold leading-tight">{busy ? "Placing…" : scalpMode === "market" ? "Sell at Mkt" : "Sell"}</span>
+                <span className="text-[11px] font-normal opacity-85 leading-tight">{margins.sell != null ? `Margin ${inr(margins.sell).replace(".00", "")}` : "\u00a0"}</span>
+              </button>
+            </div>
           </>
         )}
       </div>
@@ -502,19 +556,33 @@ export default function ScalperPage() {
       {orderMenu && (() => {
         const l = orderMenu.leg, p = orderMenu.price;
         const cur = liveOf(l)?.ltp != null ? Number(liveOf(l)!.ltp) : null;
-        const buyKind = cur != null && p >= cur ? "trigger" : "limit";
-        const sellKind = cur != null && p <= cur ? "trigger" : "limit";
+        const buyTag = cur != null && p >= cur ? "TRG" : "LMT";
+        const sellTag = cur != null && p <= cur ? "TRG" : "LMT";
+        const qty = l ? lotsBottom * l.lot_size : lotsBottom;
         return (
           <Sheet open onClose={() => setOrderMenu(null)} label="Trade from chart">
-            <div className="px-5 pt-1 pb-6 space-y-2.5">
-              <div className="text-center text-[15px] text-muted">At price <b className="text-ink">{p.toFixed(2)}</b>{cur != null && <> · LTP {cur.toFixed(2)}</>}</div>
-              <button className="btn h-12 w-full bg-buy text-[15.5px] text-white" onClick={() => { setOrderMenu(null); place(l, "BUY", lotsBottom, { price: p }); }}>Buy {lotsBottom} lot · {buyKind}</button>
-              <button className="btn h-12 w-full bg-sell text-[15.5px] text-white" onClick={() => { setOrderMenu(null); place(l, "SELL", lotsBottom, { price: p }); }}>Sell {lotsBottom} lot · {sellKind}</button>
-              <button className="btn-outline h-12 w-full text-[15.5px]" onClick={() => {
+            <div className="px-3 pt-1 pb-6">
+              <button onClick={() => { setOrderMenu(null); place(l, "BUY", lotsBottom, { price: p }); }}
+                      className="flex w-full items-center gap-3 px-3 py-3.5 border-b border-line active:bg-soft">
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-buybg text-buy text-[14px] font-bold">B</span>
+                <span className="flex-1 text-left text-[16px]">Buy {qty} at {p.toFixed(2)} <span className="text-muted text-[13px]">{buyTag}</span></span>
+                <ChevronRight size={18} className="text-faint" />
+              </button>
+              <button onClick={() => { setOrderMenu(null); place(l, "SELL", lotsBottom, { price: p }); }}
+                      className="flex w-full items-center gap-3 px-3 py-3.5 border-b border-line active:bg-soft">
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-sellbg text-sell text-[14px] font-bold">S</span>
+                <span className="flex-1 text-left text-[16px]">Sell {qty} at {p.toFixed(2)} <span className="text-muted text-[13px]">{sellTag}</span></span>
+                <ChevronRight size={18} className="text-faint" />
+              </button>
+              <button onClick={() => {
                 const c = cur ?? p, key = l.token ? `${l.exchange}:${l.token}` : "";
                 saveAlerts([...alerts, { id: uuid(), key, label: legLabel(l), op: p >= c ? "above" : "below", price: p }]);
                 setOrderMenu(null); say(`Alert set at ${p.toFixed(2)}`);
-              }}>Create alert at {p.toFixed(2)}</button>
+              }} className="flex w-full items-center gap-3 px-3 py-3.5 active:bg-soft">
+                <AlarmClock size={20} className="shrink-0 text-muted" />
+                <span className="flex-1 text-left text-[16px]">Create alert @ {p.toFixed(2)}</span>
+                <ChevronRight size={18} className="text-faint" />
+              </button>
             </div>
           </Sheet>
         );
