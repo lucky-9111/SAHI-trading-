@@ -177,7 +177,7 @@
 </table>
 <pre><code>curl -X POST http://65.2.73.71/api/accounts/1/orders -H "X-API-Key: $SAHI_API_KEY" -H "Content-Type: application/json" \
   -d '{"symbol":"RELIANCE","side":"BUY","order_type":"LIMIT","limit_price":1390,"quantity":10,
-       "stop_loss":1375,"target":1420,"idempotency_key":"orb-2026-12-21-RELIANCE"}'</code></pre>
+       "stop_loss":1375,"target":1420,"idempotency_key":"buy-1"}'</code></pre>
 <p>Returns the order (status <code>201</code>). A refused order still returns <code>201</code> with <code>"status": "REJECTED"</code> and a <code>reject_reason</code>: always check <code>status</code>.</p>
 <pre><code>{"id": 42, "symbol": "RELIANCE", "exchange": "NSE", "side": "BUY", "order_type": "LIMIT", "product": "INTRADAY", "quantity": 10,
  "filled_quantity": 0, "remaining_quantity": 10, "limit_price": "1390.00", "trigger_price": null, "stop_loss": "1375.00", "target": "1420.00",
