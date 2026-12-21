@@ -551,6 +551,15 @@ def test_websocket_requires_a_valid_token_and_pushes_first_paint(client, world):
     assert client.get("/api/live/health").json()["mode"] == "off"
 
 
+def test_websocket_refuses_a_signed_out_session(client, world):
+    h = world["h"]
+    token = h["Authorization"].split()[1]
+    assert client.post("/api/auth/logout", headers=h).status_code == 200
+    with pytest.raises(Exception):
+        with client.websocket_connect(f"/ws/ticks?token={token}") as ws:
+            ws.receive_json()
+
+
 def test_pipeline_health_and_ui_drops_oldest_only():
     pl = new_pipeline()
     for i in range(2500):

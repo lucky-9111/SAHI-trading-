@@ -27,15 +27,17 @@ def get_balance(db: Session, account_id: int) -> Decimal:
 
 
 def _post(db: Session, account: TradingAccount, entry_type: str, amount: Decimal, description: str,
-          idempotency_key: str | None = None) -> LedgerEntry:
-    """Append a ledger row inside the caller's transaction. Rejects any posting that would overdraw."""
+          idempotency_key: str | None = None, *, allow_negative: bool = False) -> LedgerEntry:
+    """Append a ledger row inside the caller's transaction. Rejects any posting that would overdraw, unless `allow_negative`:
+    closing a position must always book its result (a loss bigger than the cash left leaves a debit balance, as at a broker;
+    new orders are then refused until funds are added)."""
     if idempotency_key:
         existing = db.scalar(select(LedgerEntry).where(
             LedgerEntry.account_id == account.id, LedgerEntry.idempotency_key == idempotency_key))
         if existing:
             return existing  # duplicate request: do not post twice
     new_balance = get_balance(db, account.id) + amount
-    if new_balance < 0:
+    if new_balance < 0 and not allow_negative:
         raise LedgerError("Insufficient virtual funds")
     entry = LedgerEntry(account_id=account.id, entry_type=entry_type, amount=amount, balance_after=new_balance,
                         description=description, idempotency_key=idempotency_key)

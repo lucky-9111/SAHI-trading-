@@ -605,7 +605,8 @@ def exit_position(db: Session, pos: Position, quantity: int | None, price: Decim
         exit_charges = estimate_charges(pos.product, exit_leg, proceeds, inst.instrument_type, inst.exchange)
         credit = released_cash + gross - exit_charges
         try:
-            acct.post_entry(db, account, "POSITION_EXIT", credit, f"Exit {qty} {inst.symbol} @ {price} ({reason})", ledger_key)
+            acct.post_entry(db, account, "POSITION_EXIT", credit, f"Exit {qty} {inst.symbol} @ {price} ({reason})", ledger_key,
+                            allow_negative=True)        # an exit always closes: a loss beyond the cash leaves a debit
         except acct.LedgerError as e:
             db.rollback()
             raise TradingError(str(e))

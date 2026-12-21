@@ -15,7 +15,9 @@ from dataclasses import dataclass, field
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.core.security import decode_access_token
+from app.api.deps import session_alive
+from app.core.security import decode_token
+from app.database.session import SessionLocal
 from app.live import runtime
 from app.live.tick import FEED_EXCHANGES
 
@@ -29,6 +31,7 @@ MAX_SUBS = 80
 class Client:
     ws: WebSocket
     user_id: int
+    sid: int | None = None
     subs: set[str] = field(default_factory=set)
     sent: dict[str, float] = field(default_factory=dict)
 
@@ -69,6 +72,13 @@ class Manager:
     async def _touch(self, pipeline) -> None:
         while True:
             await asyncio.sleep(30)
+            for c in list(self.clients):                 # a session signed out / revoked since connecting: close its socket
+                if not await asyncio.to_thread(_alive, c.sid, c.user_id):
+                    self.clients.discard(c)
+                    try:
+                        await c.ws.close(code=4401)
+                    except Exception:  # noqa: BLE001
+                        pass
             pipeline.touch([tuple(k.split(":", 1)) for c in self.clients for k in c.subs])
 
     async def _flusher(self) -> None:
@@ -93,6 +103,15 @@ class Manager:
 manager = Manager()
 
 
+def _alive(sid, user_id) -> bool:
+    try:
+        with SessionLocal() as db:
+            return session_alive(db, sid, user_id)
+    except Exception:  # noqa: BLE001  (a database hiccup must not drop every socket)
+        log.exception("websocket session check failed")
+        return True
+
+
 def _valid(sym: str) -> bool:
     ex, _, tok = sym.partition(":")
     return ex in FEED_EXCHANGES and tok.isdigit()
@@ -100,12 +119,12 @@ def _valid(sym: str) -> bool:
 
 @router.websocket("/ws/ticks")
 async def ticks_ws(ws: WebSocket, token: str = "") -> None:
-    uid = decode_access_token(token)
-    if not uid:
+    data = decode_token(token)                          # the same rule as the REST API: a live, signed-in session only
+    if not data or "sid" not in data or not await asyncio.to_thread(_alive, data["sid"], data["sub"]):
         await ws.close(code=4401)
         return
     await ws.accept()
-    c = Client(ws, uid)
+    c = Client(ws, data["sub"], data["sid"])
     manager.clients.add(c)
     pl = runtime.pipeline
     await manager._send(c, {"type": "feed", **(pl.feed_status() if pl else {"state": "closed", "last_tick_age_s": None})})
@@ -115,8 +134,8 @@ async def ticks_ws(ws: WebSocket, token: str = "") -> None:
             syms = [s for s in msg.get("symbols", []) if isinstance(s, str) and _valid(s)]
             if msg.get("op") == "subscribe":
                 c.subs |= set(syms[: max(0, MAX_SUBS - len(c.subs))])
-                if pl:
-                    pl.touch([tuple(s.split(":", 1)) for s in syms])
+                if pl:                                          # only what was accepted (the cap), never the whole request
+                    pl.touch([tuple(s.split(":", 1)) for s in syms if s in c.subs])
                 for s in syms:                                  # first paint: the price we already have, without waiting for the next tick
                     ex, tok = s.split(":", 1)
                     t = runtime.store.get(ex, tok)

@@ -5,6 +5,7 @@ import pytest
 
 from app.database.session import SessionLocal
 from app.market_data.instrument_master import sync_nse_equities
+from app.services.accounts import get_balance
 from app.trading import engine, market_status, pricing
 from app.trading.charges import estimate_charges
 from tests.conftest import register
@@ -334,3 +335,23 @@ def test_dashboard_reflects_real_trades(client, auth, acct, px):
     d = client.get(f"/api/accounts/{acct}/dashboard", headers=auth).json()
     assert d["stats"]["total_trades"] == 1 and d["stats"]["win_rate"] == 100.0
     assert D(str(d["capital"]["available_balance"])) == D(str(d["capital"]["total_virtual_capital"]))
+
+
+def test_stop_loss_closes_even_when_the_loss_exceeds_the_cash(client, auth, px):
+    """A gap through the stop must still close the position: the loss is booked and the balance goes negative (a debit),
+    never an exit that is refused while the loss keeps growing. New orders are then refused until funds are added."""
+    with SessionLocal() as db:
+        sync_nse_equities(db, ROWS)
+    acc = client.post("/api/accounts", json={"name": "Small", "initial_capital": "101000"}, headers=auth).json()["id"]
+    r = client.post(f"/api/accounts/{acc}/orders", headers=auth,
+                    json={"symbol": "RELIANCE", "side": "SELL", "order_type": "MARKET", "quantity": 100, "stop_loss": "1100"})
+    assert r.json()["status"] == "FILLED", r.text
+    with SessionLocal() as db:
+        iid = db.scalar(engine.select(engine.Instrument.id).where(engine.Instrument.symbol == "RELIANCE"))
+        ev = engine.process_price(db, iid, Decimal("3100"))
+        assert any("STOP_LOSS" in e for e in ev), ev
+        assert get_balance(db, acc) < 0
+    assert client.get(f"/api/accounts/{acc}/positions", headers=auth).json() == []
+    r = client.post(f"/api/accounts/{acc}/orders", headers=auth,
+                    json={"symbol": "RELIANCE", "side": "BUY", "order_type": "MARKET", "quantity": 1})
+    assert r.json()["status"] == "REJECTED"
