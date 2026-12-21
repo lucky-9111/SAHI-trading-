@@ -3,6 +3,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { PriceLine } from "../charts/CandleChart";
 import ChartView, { type PlusAction } from "../charts/ChartView";
+
+/** the side-by-side order panel exists only from Tailwind's lg (1400px): phones and iPads (up to 1366px) use the order sheet */
+const isDesktop = () => typeof window !== "undefined" && window.matchMedia("(min-width: 1400px)").matches;
 import { ChartArt } from "../components/art";
 import FuturesSheet, { futureName, type FutureRow } from "../components/FuturesSheet";
 import type { QuoteRow } from "../components/market";
@@ -225,7 +228,7 @@ export default function TradePage() {
     const row = (side: "BUY" | "SELL"): PlusAction => {
       const type = typeFor(side);
       return { key: side, badge: side === "BUY" ? "B" : "S", label: `${side === "BUY" ? "Buy" : "Sell"} ${contract.lot} at ${price(at)} ${type === "SL-M" ? "TRG" : "LMT"}`,
-               onClick: () => { setPre({ side, type, price: at }); if (window.innerWidth < 1024) setSheet(side); } };
+               onClick: () => { setPre({ side, type, price: at }); if (!isDesktop()) setSheet(side); } };
     };
     return [row("BUY"), row("SELL")];
   };
@@ -275,7 +278,7 @@ export default function TradePage() {
                              expiries={fno.option_expiries}
                              onChart={() => nav(stockUrl, { replace: true })} onSearch={() => openSearch()}
                              onScalper={() => nav(`/scalper?symbol=${encodeURIComponent(fno.underlying)}`)}
-                             onTrade={(l, side, pp) => { setLeg(l); setDeskSide(side); setPre(pp ? { side, ...pp } : null); if (window.innerWidth < 1024) setSheet(side); }} />
+                             onTrade={(l, side, pp) => { setLeg(l); setDeskSide(side); setPre(pp ? { side, ...pp } : null); if (!isDesktop()) setSheet(side); }} />
         </div>
         <div className="hidden lg:block lg:sticky lg:top-[96px] lg:mt-[64px]">
           {contract ? panel(deskSide, false) : <div className="card p-6 text-[14px] lg:text-[15px] text-muted">Tap a call or put price, then Buy or Sell.</div>}

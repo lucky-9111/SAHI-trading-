@@ -33,7 +33,8 @@ grep -qx "$SHA" "$STAGE/REVISION" || { echo "package REVISION does not match $SH
 
 rollback() {
   echo "!! deploy failed: restoring the previous code"
-  rm -rf backend/app backend/scripts backend/alembic frontend/dist
+  rm -rf backend/app backend/scripts backend/alembic
+  if [ -e frontend/dist ]; then mv frontend/dist "frontend/dist.failed-$TS"; fi
   tar xzf "code-backup-$TS.tar.gz"
   sudo systemctl restart sahi || true
   rm -rf "$STAGE"
@@ -45,8 +46,16 @@ echo "== install"
 OLD_REQ=$(md5sum backend/requirements.txt | cut -d' ' -f1)
 for d in app scripts alembic; do rm -rf "backend/$d"; cp -a "$STAGE/backend/$d" "backend/$d"; done
 cp -a "$STAGE"/backend/alembic.ini "$STAGE"/backend/pyproject.toml "$STAGE"/backend/requirements*.* backend/
-rm -rf frontend/dist && cp -a "$STAGE/frontend/dist" frontend/dist
-rm -rf docs deploy && cp -a "$STAGE/docs" docs && cp -a "$STAGE/deploy" deploy
+# Frontend: rename the live build aside and copy the new one in (renaming needs only the parent folder, so a build left
+# owned by another user by a manual copy can never block it). Never `rm -rf ... && cp`: under `set -e` a failed rm
+# in an && list is ignored, the copy is skipped and the deploy reported success with the old frontend still served.
+if [ -e frontend/dist ]; then mv frontend/dist "frontend/dist.prev-$TS"; fi
+cp -a "$STAGE/frontend/dist" frontend/dist
+cmp -s "$STAGE/frontend/dist/index.html" frontend/dist/index.html || { echo "frontend/dist was not replaced"; false; }
+for old in frontend/dist.prev-*; do [ -e "$old" ] && { rm -rf "$old" 2>/dev/null || echo "note: could not remove $old (owned by another user)"; }; done
+rm -rf docs deploy
+cp -a "$STAGE/docs" docs
+cp -a "$STAGE/deploy" deploy
 cp "$STAGE/REVISION" REVISION
 if [ "$(md5sum backend/requirements.txt | cut -d' ' -f1)" != "$OLD_REQ" ]; then
   echo "== requirements changed: installing"
