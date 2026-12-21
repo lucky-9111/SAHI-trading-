@@ -8,6 +8,7 @@ import { api } from "../services/api";
 import { pnlClass } from "../utils/format";
 import { useLiveRows } from "../utils/liveSocket";
 import { useMarketStatus } from "../utils/marketStatus";
+import ChartView from "../charts/ChartView";
 import BasketPanel, { type BasketItem, type StrikeRow, expiryLabel } from "./BasketPanel";
 import OptionsAnalyticsSheet from "./OptionsAnalyticsSheet";
 import { Segmented, Sheet, Switch } from "./ui";
@@ -84,6 +85,8 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
   const [basketOn, setBasketOn] = useState(false);
   const [basket, setBasket] = useState<BasketItem[]>([]);
   const [picked, setPicked] = useState<PickedLeg | null>(null);
+  const [pickedChart, setPickedChart] = useState(false);   // the tapped call / put's own chart, inside its sheet
+  useEffect(() => { setPickedChart(false); }, [picked?.symbol]);
   const [analytics, setAnalytics] = useState(false);
   useEffect(() => {
     if (!menu) return;
@@ -377,6 +380,15 @@ export default function OptionChainScreen({ underlying, title, spot, change: cha
                 <div><div className="text-muted">OI change</div><div className={`text-[15.5px] mt-0.5 tabular-nums ${pctCls(lv.oi_pct)}`}>{pctText(lv.oi_pct)}</div></div>
                 <div className="text-right"><div className="text-muted">Lot size</div><div className="text-[15.5px] mt-0.5 tabular-nums">{picked.lot_size}</div></div>
               </div>
+              <button onClick={() => setPickedChart((v) => !v)} aria-expanded={pickedChart}
+                      className="mt-5 w-full h-11 rounded-xl border border-line flex items-center justify-center gap-2 text-[15px] press">
+                <ChartMark /> {pickedChart ? "Hide chart" : "Chart"}
+              </button>
+              {pickedChart && (
+                <div className="mt-3 -mx-5 lg:-mx-6">
+                  <ChartView key={picked.symbol} symbol={picked.symbol} exchange={picked.exchange || "NFO"} height={280} />
+                </div>
+              )}
               <div className="mt-6 grid grid-cols-2 gap-3">
                 <button className="btn h-12 text-[16.5px] text-white bg-buy" onClick={() => { setPicked(null); onTrade(picked, "BUY"); }}>Buy</button>
                 <button className="btn h-12 text-[16.5px] text-white bg-sell" onClick={() => { setPicked(null); onTrade(picked, "SELL"); }}>Sell</button>
