@@ -2,7 +2,7 @@ import json
 import threading
 import time
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -231,3 +231,23 @@ def test_75_minute_candles_start_at_the_open():
     c = rows_to_candles(rows, "75min")
     assert len(c) == 2 and c[0].volume == 50                      # 09:15-10:29 then 10:30-
     assert c[0].time % 86400 == 9 * 3600 + 15 * 60 and c[1].time % 86400 == 10 * 3600 + 30 * 60
+
+
+def test_daily_candles_include_the_running_day(fake):
+    """SAHI's daily candles stop at the last finished session; today's candle is built from today's 15-minute candles."""
+    from app.market_data.sahi import IST
+    now = datetime.now(IST)
+    day0 = now.replace(hour=9, minute=15, second=0, microsecond=0)
+    yday = int((day0 - timedelta(days=1)).timestamp() * 1000)
+    t0 = int(day0.timestamp() * 1000)
+    daily = {"candles": [[yday, 200000, 201000, 199000, 200500, 1000]], "has_more": False}
+    m15 = {"candles": [[t0, 210000, 212000, 209000, 211000, 50], [t0 + 900000, 211000, 215000, 208000, 213000, 70]],
+           "has_more": False}
+    p, f = fake([(200, daily, {}), (200, m15, {})])
+    rows = p.get_candles("NSE", "10813", "1d", (now - timedelta(days=30)).replace(tzinfo=None), now.replace(tzinfo=None))
+    assert len(rows) == 2 and f.calls[1][1]["size"] == ["15m"]
+    assert rows[-1][1:] == [2100.0, 2150.0, 2080.0, 2130.0, 120]       # open first, high max, low min, close last, volume sum
+    assert rows[-1][0].startswith(day0.strftime("%Y-%m-%d"))
+    # a chart ending in the past never asks for intraday candles
+    p2, f2 = fake([(200, daily, {})])
+    assert len(p2.get_candles("NSE", "10813", "1d", datetime(2025, 1, 1), datetime(2025, 2, 1))) == 1 and len(f2.calls) == 1

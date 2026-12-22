@@ -343,7 +343,27 @@ class SahiProvider:
     def get_candles(self, exchange: str, token: str, interval: str, start: datetime, end: datetime) -> list[list]:
         """Rows [iso_ist_time, open, high, low, close, volume] in rupees. `interval` is a SAHI size: 1m 3m 5m 15m 30m 1h 1d."""
         raw = self._candles_cached(exchange, token, interval, start, end, False)
+        if interval == "1d":
+            raw = self._with_today(exchange, token, raw, end)
         return [[ist_iso(c[0]), c[1] / 100, c[2] / 100, c[3] / 100, c[4] / 100, c[5]] for c in raw]
+
+    def _with_today(self, exchange: str, token: str, raw: list[list], end: datetime) -> list[list]:
+        """SAHI's daily candles end at the last finished session: today's candle only appears after the day is over. While a
+        chart asks up to today, build today's candle from today's 15-minute candles (open of the first, high / low of all,
+        close of the latest, volume summed), so D / W / M charts show the running day like the broker's app."""
+        today = datetime.now(IST).date()
+        end_day = end.astimezone(IST).date() if end.tzinfo else end.date()
+        if not raw or end_day < today or datetime.fromtimestamp(raw[-1][0] / 1000, IST).date() >= today:
+            return raw
+        try:
+            intraday = self._candles_cached(exchange, token, "15m", datetime.combine(today, datetime.min.time()), end, False)
+        except ProviderError:
+            return raw                                         # no trades yet today (or a holiday): nothing to add
+        rows = [c for c in intraday if datetime.fromtimestamp(c[0] / 1000, IST).date() == today]
+        if not rows:
+            return raw
+        day = [rows[0][0], rows[0][1], max(c[2] for c in rows), min(c[3] for c in rows), rows[-1][4], sum(c[5] or 0 for c in rows)]
+        return raw + [day]
 
     def get_oi_history(self, exchange: str, token: str, interval: str, start: datetime, end: datetime) -> list[dict]:
         """Open interest over time from the candles' OI column: [{"time": iso_ist, "oi": 7292050}, ...]."""
