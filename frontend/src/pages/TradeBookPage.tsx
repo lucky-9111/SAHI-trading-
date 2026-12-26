@@ -13,6 +13,8 @@ interface TradeRow {
   entry_time: string; exit_time: string; chart_symbol: string; chart_exchange: string; chart_fut?: string | null;
 }
 
+const WHEN: Intl.DateTimeFormatOptions = { day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit" };
+
 function duration(a: string, b: string): string {
   const mins = Math.max(0, Math.round((parseTime(b).getTime() - parseTime(a).getTime()) / 60000));
   if (mins < 60) return `${mins}m`;
@@ -58,7 +60,7 @@ export default function TradeBookPage() {
                     <span className="row-name">{displayName(t.symbol)}</span>
                   </div>
                   <div className="row-sub">{t.quantity} qty · {price(t.entry_price)} → {price(t.exit_price)} · {t.exit_reason.replace("_", " ").toLowerCase()} · {duration(t.entry_time, t.exit_time)}</div>
-                  <div className="text-[12px] lg:text-[13px] text-faint mt-0.5">{t.strategy} · {istTime(t.exit_time, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</div>
+                  <div className="text-[12px] lg:text-[13px] text-faint mt-0.5">{t.strategy} · Entry {istTime(t.entry_time, WHEN)} → Exit {istTime(t.exit_time, WHEN)}</div>
                 </div>
                 <div className="text-right shrink-0">
                   <div className={`row-price ${pnlClass(t.net_pnl)}`}>{inr(t.net_pnl, true)}</div>
