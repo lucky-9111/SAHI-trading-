@@ -43,8 +43,27 @@ const PREFS_KEY = "sahi.chart.v1";
 function loadPrefs(key: string, base: Prefs): Prefs {
   try { return { ...base, ...JSON.parse(localStorage.getItem(key) ?? "{}") }; } catch { return base; }
 }
-function loadDrawings(key: string): Drawing[] {
+function readList(key: string): Drawing[] {
   try { return JSON.parse(localStorage.getItem(key) ?? "[]"); } catch { return []; }
+}
+/** Horizontal lines are price levels, so one list per symbol is shown on every timeframe; trend lines stay per timeframe
+ *  (their ends are bar times). Levels saved by older versions under a single timeframe are moved into the shared list once. */
+function loadDrawings(levelsKey: string, drawKey: string): Drawing[] {
+  let levels = readList(levelsKey);
+  try {
+    const prefix = drawKey.slice(0, drawKey.lastIndexOf(".") + 1);
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith(prefix)) continue;
+      const list = readList(k);
+      const old = list.filter((d) => d.kind === "hline");
+      if (!old.length) continue;
+      levels = [...levels, ...old.filter((d) => !levels.some((l) => l.kind === "hline" && d.kind === "hline" && Math.abs(l.price - d.price) < 1e-9))];
+      localStorage.setItem(k, JSON.stringify(list.filter((d) => d.kind !== "hline")));
+    }
+    localStorage.setItem(levelsKey, JSON.stringify(levels));
+  } catch { /* private mode */ }
+  return [...levels, ...readList(drawKey).filter((d) => d.kind !== "hline")];
 }
 
 /** One of the five boxes under the chart: a value (or icon) over its name. */
@@ -132,11 +151,15 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
   const [full, setFull] = useState(false);
   const [drawMode, setDrawMode] = useState<DrawMode>(null);
   const drawKey = `sahi.draw.${exchange}.${symbol}.${tf}`;
-  const [drawings, setDrawings] = useState<Drawing[]>(() => loadDrawings(drawKey));
-  useEffect(() => { setDrawings(loadDrawings(drawKey)); setDrawMode(null); }, [drawKey]);
+  const levelsKey = `sahi.levels.${exchange}.${symbol}`;
+  const [drawings, setDrawings] = useState<Drawing[]>(() => loadDrawings(levelsKey, drawKey));
+  useEffect(() => { setDrawings(loadDrawings(levelsKey, drawKey)); setDrawMode(null); }, [levelsKey, drawKey]);
   const saveDrawings = (d: Drawing[]) => {
     setDrawings(d);
-    try { localStorage.setItem(drawKey, JSON.stringify(d)); } catch { /* private mode */ }
+    try {
+      localStorage.setItem(levelsKey, JSON.stringify(d.filter((x) => x.kind === "hline")));
+      localStorage.setItem(drawKey, JSON.stringify(d.filter((x) => x.kind !== "hline")));
+    } catch { /* private mode */ }
   };
 
   const { data, error, loading, retrying, reload } = useCandles<CandleResponse>(symbol, exchange, tf);
