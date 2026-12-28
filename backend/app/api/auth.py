@@ -142,6 +142,34 @@ def change_password(body: PasswordIn, user: User = Depends(current_user), db: Se
     return {"ok": True}
 
 
+class ForgotIn(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    name: str = Field(min_length=1, max_length=120)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/forgot-password")
+def forgot_password(body: ForgotIn, request: Request, db: Session = Depends(get_db)):
+    """Set a new password without the old one: the email and the account's registered name must both match.
+    Wrong guesses count toward the same lock-out as wrong passwords; every device is signed out afterwards."""
+    email, ip, dev = body.email.strip().lower(), client_ip(request), device_of(request)
+    left = locked_for(db, email, ip)
+    if left:
+        raise HTTPException(429, f"Too many failed attempts. Try again in {left} minute{'s' if left > 1 else ''}.")
+    user = db.scalar(select(User).where(User.email == email))
+    if not user or " ".join(user.name.split()).lower() != " ".join(body.name.split()).lower():
+        db.add(LoginAttempt(email=email, user_id=user.id if user else None, ip=ip, device=dev, success=False, reason="bad_credentials"))
+        db.commit()
+        raise HTTPException(400, "Email and name do not match an account")
+    if not user.is_active:
+        raise HTTPException(403, "This account is disabled. Contact your administrator.")
+    user.password_hash = hash_password(body.new_password)
+    db.commit()
+    revoke_sessions(db, user.id)
+    audit.record("user.password_reset", user, f"user:{user.id}", {"device": dev, "ip": ip})
+    return {"ok": True}
+
+
 @router.get("/me", response_model=UserOut)
 def me(user: User = Depends(current_user)):
     return user_out(user)
