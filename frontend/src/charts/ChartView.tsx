@@ -26,7 +26,7 @@ function loadCustom(): string[] {
 }
 
 const INTERVALS: [string, string, string][] = [
-  ["1m", "1m", "1 minute"], ["5m", "5m", "5 minutes"], ["15m", "15m", "15 minutes"], ["30m", "30m", "30 minutes"],
+  ["1m", "1m", "1 minute"], ["3m", "3m", "3 minutes"], ["5m", "5m", "5 minutes"], ["15m", "15m", "15 minutes"], ["30m", "30m", "30 minutes"],
   ["1h", "1h", "1 hour"], ["1d", "1D", "1 day"], ["1w", "1W", "1 week"], ["1M", "1M", "1 month"],
 ];
 // range -> (button text, sheet text, calendar days, interval it switches to)
@@ -311,6 +311,14 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
           <button onClick={() => pickDraw("trend")} className="row-hl w-full flex items-center gap-3 py-4 border-b border-line text-[16px] lg:text-[17px] active:bg-soft">
             <TrendingUp size={20} /> Trend line
           </button>
+          {drawings.map((d, i) => (
+            <div key={i} className="flex items-center gap-3 py-3 border-b border-line text-[15px] lg:text-[16px]">
+              {d.kind === "hline" ? <Minus size={18} /> : <TrendingUp size={18} />}
+              <span className="flex-1">{d.kind === "hline" ? `Horizontal line @ ${d.price.toFixed(2)}` : "Trend line"}</span>
+              <button aria-label="Delete this line" onClick={() => saveDrawings(drawings.filter((_, j) => j !== i))}
+                      className="p-2 -m-2 rounded-full text-down active:bg-soft hover:bg-soft"><Trash2 size={18} /></button>
+            </div>
+          ))}
           <button disabled={!drawings.length} onClick={() => { saveDrawings([]); setSheet(null); }}
                   className="w-full flex items-center gap-3 py-4 text-[16px] lg:text-[17px] text-down disabled:text-faint active:bg-soft">
             <Trash2 size={20} /> Remove all drawings{drawings.length ? ` (${drawings.length})` : ""}
