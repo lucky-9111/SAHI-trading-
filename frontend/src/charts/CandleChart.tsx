@@ -396,7 +396,9 @@ export default function CandleChart({
     series.applyOptions({
       autoscaleInfoProvider: (base: () => AutoscaleInfo | null) => {
         const info = base();
-        const levels = linesRef.current.map((l) => l.price).filter((p) => p > 0);
+        // ...and so do the horizontal lines you drew (a weekly swing-low stop stays on the daily chart to trail it there)
+        const levels = [...linesRef.current.map((l) => l.price),
+          ...drawingsRef.current.flatMap((d) => (d.kind === "hline" ? [d.price] : []))].filter((p) => p > 0);
         if (!info?.priceRange || !levels.length) return info;
         return { ...info, priceRange: {
           minValue: Math.min(info.priceRange.minValue, ...levels),
@@ -494,6 +496,12 @@ export default function CandleChart({
     if (firstRange.current) { firstRange.current = false; return; }
     if (chartRef.current) applyRange(chartRef.current, rangeDays);
   }, [rangeDays]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a level added, moved or removed: rescale so it is in view
+  const levelsKey = JSON.stringify(drawings.flatMap((d) => (d.kind === "hline" ? [d.price] : [])));
+  useEffect(() => {
+    chartRef.current?.priceScale("right").applyOptions({ autoScale: true });
+  }, [levelsKey]);
 
   // entry / SL / target lines change in place: no rebuild, zoom untouched
   useEffect(() => {
