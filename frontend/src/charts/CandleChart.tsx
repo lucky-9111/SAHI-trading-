@@ -49,7 +49,7 @@ const f2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, 
 export default function CandleChart({
   candles, ma, height = 520, lines = [], showBB = false, live = null, tfSeconds, onLineDrag,
   type = "candles", showVolume = true, grid = false, rangeDays = null, sync,
-  drawMode = null, drawings = [], onDraw, onPricePick, fullscreen = false, onFullscreen, crosshairAt, onCrosshair, topMargin = 0.1, onPlus,
+  drawMode = null, drawings = [], onDraw, onDrawingMove, onPricePick, fullscreen = false, onFullscreen, crosshairAt, onCrosshair, topMargin = 0.1, onPlus,
 }: {
   candles: Candle[]; ma: { period: number; color: string }[]; height?: number; lines?: PriceLine[]; showBB?: boolean;
   /** latest pushed price: moves the last candle (or opens the next one on an intraday timeframe) */
@@ -62,6 +62,8 @@ export default function CandleChart({
   /** keeps the RSI pane under the chart scrolled together with it */
   sync?: ChartSync;
   drawMode?: DrawMode; drawings?: Drawing[]; onDraw?: (d: Drawing) => void;
+  /** a drawn horizontal line (index into drawings) was dragged to a new price */
+  onDrawingMove?: (index: number, price: number) => void;
   /** in "order" draw mode, a tap on the chart reports the price there (for a from-chart order / alert) */
   onPricePick?: (price: number) => void;
   fullscreen?: boolean; onFullscreen?: () => void;
@@ -92,6 +94,9 @@ export default function CandleChart({
   const drawModeRef = useRef(drawMode);
   drawModeRef.current = drawMode;
   const onDrawRef = useRef(onDraw);
+  const onDrawingMoveRef = useRef(onDrawingMove);
+  onDrawingMoveRef.current = onDrawingMove;
+  const levelDragRef = useRef<{ idx: number; price: number } | null>(null);   // a drawn level being dragged
   onDrawRef.current = onDraw;
   const onPricePickRef = useRef(onPricePick);
   onPricePickRef.current = onPricePick;
@@ -201,12 +206,22 @@ export default function CandleChart({
       if (svg) {
         const parts: string[] = [];
         const xOf = (t: number) => ts.timeToCoordinate(t as UTCTimestamp);
-        drawingsRef.current.forEach((d) => {
+        const ld = levelDragRef.current;
+        let above = 0, below = 0;
+        drawingsRef.current.forEach((d, i) => {
           if (d.kind === "hline") {
-            const y = s.priceToCoordinate(d.price);
+            const price = ld && ld.idx === i ? ld.price : d.price;
+            const y = s.priceToCoordinate(price);
             if (y == null) return;
-            parts.push(`<line x1="0" x2="${plotW}" y1="${y}" y2="${y}" stroke="#2962ff" stroke-width="1.5"/>`
-              + `<text x="6" y="${y - 4}" font-size="11" fill="#2962ff">${f2(d.price)}</text>`);
+            if (y < 0 || y > plotH) {
+              // off the visible price range (e.g. a 15m level on a 3m chart): pin its price to the edge so it is not lost
+              const top = y < 0, n = top ? above++ : below++;
+              const ty = top ? 14 + n * 14 : plotH - 6 - n * 14;
+              parts.push(`<text x="6" y="${ty}" font-size="11" fill="#2962ff">${top ? "▲" : "▼"} ${f2(price)}</text>`);
+              return;
+            }
+            parts.push(`<line x1="0" x2="${plotW}" y1="${y}" y2="${y}" stroke="#2962ff" stroke-width="${ld && ld.idx === i ? 2.5 : 1.5}"/>`
+              + `<text x="6" y="${y - 4}" font-size="11" fill="#2962ff">${f2(price)}</text>`);
           } else {
             const x1 = xOf(d.a.time), x2 = xOf(d.b.time), y1 = s.priceToCoordinate(d.a.price), y2 = s.priceToCoordinate(d.b.price);
             if (x1 == null || x2 == null || y1 == null || y2 == null) return;
@@ -239,7 +254,19 @@ export default function CandleChart({
     const box = el.current;
     if (!box) return;
     let drag: { idx: number; info: DragInfo; price: number } | null = null;
-    const setDrag = (d: typeof drag) => { drag = d; draggingRef.current = !!d; };
+    const setDrag = (d: typeof drag) => { drag = d; draggingRef.current = !!d || !!levelDragRef.current; };
+    // a drawn horizontal line near y (index into drawings), or -1
+    const hitLevel = (y: number) => {
+      const s = seriesRef.current;
+      if (!s) return -1;
+      let best = -1, bestD = HIT_PX + 4;
+      drawingsRef.current.forEach((d, i) => {
+        if (d.kind !== "hline") return;
+        const c = s.priceToCoordinate(d.price);
+        if (c != null && Math.abs(c - y) <= bestD) { best = i; bestD = Math.abs(c - y); }
+      });
+      return best;
+    };
 
     const hit = (y: number) => {
       const s = seriesRef.current;
@@ -254,12 +281,21 @@ export default function CandleChart({
     };
     const localY = (e: PointerEvent) => e.clientY - box.getBoundingClientRect().top;
     const lock = (on: boolean) => chartRef.current?.applyOptions({ handleScroll: !on, handleScale: !on });
-    const block = (e: Event) => { if (drag) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); } };
+    const block = (e: Event) => { if (drag || levelDragRef.current) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); } };
 
     const down = (e: PointerEvent) => {
       if (drawModeRef.current) return;
       const i = hit(localY(e));
-      if (i < 0) return;
+      if (i < 0) {
+        const j = onDrawingMoveRef.current ? hitLevel(localY(e)) : -1;
+        if (j < 0) return;
+        levelDragRef.current = { idx: j, price: (drawingsRef.current[j] as { price: number }).price };
+        draggingRef.current = true;
+        lock(true);
+        box.setPointerCapture(e.pointerId);
+        e.stopPropagation(); e.preventDefault();
+        return;
+      }
       const l = linesRef.current[i];
       setDrag({ idx: i, info: l.drag!, price: l.price });
       lock(true);
@@ -268,7 +304,14 @@ export default function CandleChart({
     };
     const move = (e: PointerEvent) => {
       const s = seriesRef.current;
-      if (!drag) { box.style.cursor = drawModeRef.current ? "crosshair" : hit(localY(e)) >= 0 ? "ns-resize" : ""; return; }
+      const ld = levelDragRef.current;
+      if (ld) {
+        e.stopPropagation(); e.preventDefault();
+        const raw = s?.coordinateToPrice(localY(e));
+        if (raw != null && raw > 0) ld.price = Math.round(raw / TICK) * TICK;
+        return;
+      }
+      if (!drag) { box.style.cursor = drawModeRef.current ? "crosshair" : hit(localY(e)) >= 0 || (onDrawingMoveRef.current && hitLevel(localY(e)) >= 0) ? "ns-resize" : ""; return; }
       e.stopPropagation(); e.preventDefault();
       const raw = s?.coordinateToPrice(localY(e));
       if (raw == null || raw <= 0) return;
@@ -279,6 +322,17 @@ export default function CandleChart({
       if (lbl) lbl.textContent = dragTitle(drag.info, p);
     };
     const up = async (e: PointerEvent) => {
+      const ld = levelDragRef.current;
+      if (ld) {
+        levelDragRef.current = null;
+        draggingRef.current = false;
+        lock(false);
+        if (box.hasPointerCapture(e.pointerId)) box.releasePointerCapture(e.pointerId);
+        e.stopPropagation();
+        const orig = (drawingsRef.current[ld.idx] as { price?: number } | undefined)?.price;
+        if (orig != null && Math.abs(orig - ld.price) >= TICK / 2) onDrawingMoveRef.current?.(ld.idx, Number(ld.price.toFixed(2)));
+        return;
+      }
       if (!drag) return;
       const d = drag;
       setDrag(null);

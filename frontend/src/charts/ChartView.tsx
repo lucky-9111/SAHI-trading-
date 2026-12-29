@@ -220,6 +220,7 @@ export default function ChartView({ symbol, exchange, height = 300, lines, onLin
                        tfSeconds={tfSeconds(tf)} onLineDrag={onLineDrag} type={prefs.type} showVolume={prefs.volume} grid={prefs.grid}
                        rangeDays={range[3]} sync={sync}
                        drawMode={orderArm ? "order" : drawMode} drawings={drawings} onDraw={(d) => { saveDrawings([...drawings, d]); setDrawMode(null); }}
+                       onDrawingMove={(i, price) => saveDrawings(drawings.map((d, j) => (j === i && d.kind === "hline" ? { ...d, price } : d)))}
                        onPricePick={onOrderPrice}
                        fullscreen={full} onFullscreen={scalper ? undefined : () => setFull(!full)}
                        crosshairAt={crosshairAt} onCrosshair={onCrosshair} topMargin={scalper ? 0.17 : 0.1}
