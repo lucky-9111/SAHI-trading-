@@ -5,7 +5,7 @@ import { BriefcaseArt } from "../components/art";
 import { EmptyState, Flash, PageTitle, Segmented, Sheet, Skeleton } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../services/api";
-import { inr, pnlClass, price } from "../utils/format";
+import { inr, istTime, parseTime, pnlClass, price } from "../utils/format";
 import { keyOfPosition, positionPnl } from "../utils/liveKpi";
 import { useLiveLtps, useOrdersChanged } from "../utils/liveSocket";
 import { chartUrl, displayName } from "../utils/names";
@@ -18,6 +18,12 @@ export interface PositionRow {
   exchange?: string; token?: string; entry_value?: string | null;
 }
 type View = "holdings" | "positions";
+/** a position closed today (from the trade book) */
+interface ClosedRow {
+  id: number; symbol: string; side: string; quantity: number; entry_price: string; exit_price: string;
+  net_pnl: string; exit_reason: string; exit_time: string; chart_symbol: string; chart_exchange: string; chart_fut?: string | null;
+}
+const istDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const isHolding = (p: PositionRow) => p.product === "DELIVERY" || p.product === "SWING";
 
 function live(p: PositionRow, ltp?: number) {
@@ -210,6 +216,7 @@ export default function PositionsPage() {
   const [msg, setMsg] = useState("");
   const [view, setView] = useState<View>("holdings");
   const [picked, setPicked] = useState<PositionRow | null>(null);
+  const [closed, setClosed] = useState<ClosedRow[]>([]);
 
   const load = useCallback(() => {
     if (!accountId) return;
@@ -217,6 +224,11 @@ export default function PositionsPage() {
       setRows(r); setError("");
       setView((v) => (r.length && !r.some((p) => (v === "holdings" ? isHolding(p) : !isHolding(p))) ? (v === "holdings" ? "positions" : "holdings") : v));
     }).catch((e) => setError(e.message));
+    // positions closed today stay listed (with booked P&L) until the day ends
+    api<ClosedRow[]>(`/api/accounts/${accountId}/trades`).then((t) => {
+      const today = istDay(new Date());
+      setClosed(t.filter((x) => istDay(parseTime(x.exit_time)) === today));
+    }).catch(() => { /* the open positions still show */ });
   }, [accountId]);
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [load]);
   useOrdersChanged(load);
@@ -240,7 +252,7 @@ export default function PositionsPage() {
       <div className="px-4 lg:px-0"><Segmented value={view} onChange={setView} items={[["holdings", "Holdings"], ["positions", "Positions"]]} /></div>
       {error && <div role="alert" className="mx-4 lg:mx-0 mt-3 rounded-2xl bg-sellbg/60 px-4 py-3 text-[14px] lg:text-[15px] text-sell">{error}</div>}
       {msg && <div role="status" className="mx-4 lg:mx-0 mt-3 rounded-2xl bg-buybg/70 px-4 py-3 text-[14px] lg:text-[15px] text-buy animate-fade">{msg}</div>}
-      {rows === null ? <div className="px-4 lg:px-0"><Skeleton rows={4} /></div> : shown.length === 0 ? (
+      {rows === null ? <div className="px-4 lg:px-0"><Skeleton rows={4} /></div> : shown.length === 0 ? (view === "positions" && closed.length ? null :
         <EmptyState art={<BriefcaseArt />} title={view === "holdings" ? "You don’t have any investments" : "You don’t have any open positions"}
                     text="Add funds to place your first trade." action={<button className="btn-pill" onClick={() => nav("/funds")}>Add money</button>} />
       ) : (
@@ -270,6 +282,29 @@ export default function PositionsPage() {
                 </button>
               );
             })}
+          </div>
+        </div>
+      )}
+      {rows !== null && view === "positions" && closed.length > 0 && (
+        <div className="px-4 lg:px-0 mt-6 animate-fade">
+          <div className="flex justify-between items-baseline px-1">
+            <span className="text-[15px] lg:text-[16px] font-medium">Closed today</span>
+            <span className="text-[13px] lg:text-[14px] text-muted">Booked <span className={`font-medium ${pnlClass(closed.reduce((a, t) => a + Number(t.net_pnl), 0))}`}>
+              {inr(closed.reduce((a, t) => a + Number(t.net_pnl), 0), true)}</span></span>
+          </div>
+          <div className="mt-1">
+            {closed.map((t) => (
+              <Link key={t.id} to={chartUrl(t)} className="row row-hl active:bg-soft opacity-80">
+                <div className="min-w-0">
+                  <div className="row-name">{displayName(t.symbol)} <span className="text-[11.5px] text-faint font-normal">CLOSED</span></div>
+                  <div className="row-sub">{t.side === "SELL" ? "Short · " : ""}{t.quantity} qty · {price(t.entry_price)} → {price(t.exit_price)} · {t.exit_reason.replace("_", " ").toLowerCase()} · {istTime(t.exit_time, { hour: "2-digit", minute: "2-digit" })}</div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className={`row-price ${pnlClass(t.net_pnl)}`}>{inr(t.net_pnl, true)}</div>
+                  <div className="row-chg text-muted">booked</div>
+                </div>
+              </Link>
+            ))}
           </div>
         </div>
       )}
